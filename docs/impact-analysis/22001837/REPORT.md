@@ -1,6 +1,6 @@
 # CR1: Link each water gauge to the river it measures
 
-**Student:** Azfarul Iman (22001837) · **Branch:** `assignment_AzfarulIman` · **Analysed commit:** `b66b81f52` (fork `kimimhdzr/eden`, `master`)
+**Name:** Muhammad Azfarul Iman Bin Yusri (22001837) · **Branch:** `assignment_AzfarulIman` · **Analysed commit:** `b66b81f52` (fork `kimimhdzr/eden`, `master`)
 
 All file paths and line numbers in this report refer to commit `b66b81f52`. Items marked **(AI)** were first suggested by an AI assistant and then checked against the code (see B2).
 
@@ -23,7 +23,7 @@ Under **ISO/IEC 14764**, impact analysis happens in the **Problem and Modificati
 
 ## A3. Define the impact sets
 
-| Set | Definition (in my own words) | What it contains for CR1 |
+| Set | Definition | What it contains for CR1 |
 |---|---|---|
 | **SIS**, Starting Impact Set | The components I expect to change directly, identified from the CR before any dependency tracing | The `river_id` field, the `water_gauge` table definition, the river-to-gauge component link, the `water_gauge` database table, the `river()` controller, and the gauge CSV import files (S1–S7 in B1) |
 | **CIS**, Candidate Impact Set | The SIS plus everything that may be affected through dependencies (calls, data, configuration, co-change), found by analysis | The SIS plus the `gauge()` controller, the Water menu, the DIRECT template that enables the module, Eden's model loader, the gauge map popup and the import pipeline (B3) |
