@@ -303,6 +303,88 @@ class GISControllerTestCase(unittest.TestCase):
                 self.assertIn(name, ctx.module)
                 self.assertTrue(callable(ctx.module[name]))
 
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _make_define_map_overrides():
+        """ Build isolated gis and settings stubs for define_map() tests """
+
+        calls = Storage(set_config=[], get_config=0, show_map=[])
+
+        def set_config(cfg_id):
+            calls.set_config.append(cfg_id)
+            return Storage(wmsbrowser_url=None)
+
+        def get_config():
+            calls.get_config += 1
+            return Storage(wmsbrowser_url=None)
+
+        def show_map(**kwargs):
+            calls.show_map.append(kwargs)
+            return "<map>"
+
+        overrides = {
+            "gis": Storage(set_config=set_config,
+                           get_config=get_config,
+                           show_map=show_map),
+            "settings": Storage(get_gis_legend=lambda: False,
+                                get_gis_search_geonames=lambda: False,
+                                get_gis_poi_create_resources=lambda: None),
+        }
+        return overrides, calls
+
+    # -------------------------------------------------------------------------
+    def test_define_map_invalid_config_string_falls_back_and_logs(self):
+        """ Invalid string config var falls back to default config and logs ValueError """
+
+        overrides, calls = self._make_define_map_overrides()
+        with self.load_gis_controller(function="index",
+                                      get_vars={"config": "abc"},
+                                      overrides=overrides) as ctx:
+            result = ctx.module["define_map"]()
+
+        self.assertEqual(result, "<map>")
+        self.assertEqual(calls.set_config, [])
+        self.assertEqual(calls.get_config, 1)
+        self.assertEqual(len(ctx.debug_logs), 1)
+        msg, exc = ctx.debug_logs[0]
+        self.assertIn("gis.define_map", msg)
+        self.assertIn("'abc'", msg)
+        self.assertIsInstance(exc, ValueError)
+
+    # -------------------------------------------------------------------------
+    def test_define_map_duplicate_config_list_falls_back_and_logs(self):
+        """ Duplicate query var list falls back to default config and logs TypeError """
+
+        overrides, calls = self._make_define_map_overrides()
+        with self.load_gis_controller(function="index",
+                                      get_vars={"config": ["1", "2"]},
+                                      overrides=overrides) as ctx:
+            result = ctx.module["define_map"]()
+
+        self.assertEqual(result, "<map>")
+        self.assertEqual(calls.set_config, [])
+        self.assertEqual(calls.get_config, 1)
+        self.assertEqual(len(ctx.debug_logs), 1)
+        msg, exc = ctx.debug_logs[0]
+        self.assertIn("gis.define_map", msg)
+        self.assertIn("['1', '2']", msg)
+        self.assertIsInstance(exc, TypeError)
+
+    # -------------------------------------------------------------------------
+    def test_define_map_valid_config_int_calls_set_config(self):
+        """ Valid integer config var calls gis.set_config() without debug logs """
+
+        overrides, calls = self._make_define_map_overrides()
+        with self.load_gis_controller(function="index",
+                                      get_vars={"config": "5"},
+                                      overrides=overrides) as ctx:
+            result = ctx.module["define_map"]()
+
+        self.assertEqual(result, "<map>")
+        self.assertEqual(calls.set_config, [5])
+        self.assertEqual(calls.get_config, 0)
+        self.assertEqual(ctx.debug_logs, [])
+
 # =============================================================================
 if __name__ == "__main__":
 
