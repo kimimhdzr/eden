@@ -1311,20 +1311,14 @@ def config():
                 if post_vars.get("temp", False):
                     # This is coming from a Print Screenshot
                     # Hide the message
-                    try:
-                        del result["message"]
-                    except:
-                        pass
+                    result.pop("message", None)
                     # Add the ID
                     result["id"] = config_id
                     output["item"] = json.dumps(result, separators=SEPARATORS)
                 elif post_vars.get("hide", False):
                     # This is coming from Save Panel
                     # Hide the message
-                    try:
-                        del result["message"]
-                    except:
-                        pass
+                    result.pop("message", None)
                     output["item"] = json.dumps(result, separators=SEPARATORS)
                 # Process Layers
                 ltable = s3db.gis_layer_config
