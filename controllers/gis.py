@@ -3363,10 +3363,7 @@ def geocode_manual():
                     add_feature = False
                     add_feature_active = False
 
-                try:
-                    location
-                except:
-                    location = get_location_info()
+                location = get_location_info()
                 if location and location.lat is not None and location.lon is not None:
                     lat = location.lat
                     lon = location.lon
