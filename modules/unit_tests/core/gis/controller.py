@@ -385,6 +385,52 @@ class GISControllerTestCase(unittest.TestCase):
         self.assertEqual(calls.get_config, 0)
         self.assertEqual(ctx.debug_logs, [])
 
+    # -------------------------------------------------------------------------
+    def test_ldata_missing_arg_raises_400(self):
+        """ Missing location_id arg in ldata() raises HTTP 400 """
+
+        with self.load_gis_controller(function="ldata", args=[]) as ctx:
+            with self.assertRaises(HTTP) as cm:
+                ctx.module["ldata"]()
+
+        self.assertEqual(cm.exception.status, 400)
+
+    # -------------------------------------------------------------------------
+    def test_hdata_missing_arg_raises_400(self):
+        """ Missing location_id arg in hdata() raises HTTP 400 """
+
+        with self.load_gis_controller(function="hdata", args=[]) as ctx:
+            with self.assertRaises(HTTP) as cm:
+                ctx.module["hdata"]()
+
+        self.assertEqual(cm.exception.status, 400)
+
+    # -------------------------------------------------------------------------
+    def test_l0_missing_arg_raises_400_with_json_body(self):
+        """ Missing record_id arg in l0() raises HTTP 400 with JSON message """
+
+        with self.load_gis_controller(function="l0", args=[]) as ctx:
+            with self.assertRaises(HTTP) as cm:
+                ctx.module["l0"]()
+
+        self.assertEqual(cm.exception.status, 400)
+        self.assertIn("Need to specify a record ID!", cm.exception.body)
+
+    # -------------------------------------------------------------------------
+    def test_missing_arg_handlers_do_not_swallow_non_index_error(self):
+        """ Non-IndexError failures on request.args[0] propagate out of ldata/hdata/l0 """
+
+        class ExplodingArgs:
+            def __getitem__(self, index):
+                raise RuntimeError("boom")
+
+        for fn_name in ("ldata", "hdata", "l0"):
+            with self.subTest(function=fn_name):
+                with self.load_gis_controller(function=fn_name,
+                                              args_obj=ExplodingArgs()) as ctx:
+                    with self.assertRaisesRegex(RuntimeError, "boom"):
+                        ctx.module[fn_name]()
+
 # =============================================================================
 if __name__ == "__main__":
 
