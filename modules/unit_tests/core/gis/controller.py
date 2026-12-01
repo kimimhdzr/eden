@@ -1,0 +1,313 @@
+# Eden Unit Tests
+#
+# To run this script use:
+# python web2py.py -S eden -M -R applications/eden/modules/unit_tests/core/gis/controller.py
+
+import io
+import json
+import os
+import runpy
+import unittest
+from contextlib import contextmanager
+
+from gluon import current, HTTP
+from gluon.storage import Storage
+
+from unit_tests import run_suite
+
+# =============================================================================
+class ControllerRedirect(Exception):
+    """ Sentinel raised by stubbed redirect() in controller tests """
+
+    def __init__(self, url):
+        self.url = url
+        super().__init__(url)
+
+# =============================================================================
+class FakeQuery:
+    """ Minimal pyDAL query expression stub supporting & and | """
+
+    def __init__(self, expr=None):
+        self.expr = expr
+
+    def __and__(self, other):
+        return FakeQuery(("&", self, other))
+
+    def __or__(self, other):
+        return FakeQuery(("|", self, other))
+
+# =============================================================================
+class FakeField:
+    """ Minimal pyDAL Field stub supporting query operators and flags """
+
+    def __init__(self, name):
+        self.name = name
+        self.readable = True
+        self.writable = True
+
+    def __eq__(self, other):
+        return FakeQuery(("==", self.name, other))
+
+    def __ne__(self, other):
+        return FakeQuery(("!=", self.name, other))
+
+    def like(self, pattern):
+        return FakeQuery(("like", self.name, pattern))
+
+    def belongs(self, values):
+        return FakeQuery(("belongs", self.name, values))
+
+# =============================================================================
+class FakeTable:
+    """ Minimal pyDAL Table stub caching FakeField instances and inserts """
+
+    def __init__(self, tablename):
+        self._tablename = tablename
+        self._fields = {}
+        self.inserted = []
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        field = self._fields.get(name)
+        if field is None:
+            field = FakeField("%s.%s" % (self._tablename, name))
+            self._fields[name] = field
+        return field
+
+    def on(self, condition):
+        return FakeQuery(("on", self._tablename, condition))
+
+    def insert(self, **kwargs):
+        row_id = len(self.inserted) + 1
+        record = dict(kwargs)
+        record["id"] = row_id
+        self.inserted.append(record)
+        return row_id
+
+# =============================================================================
+class FakeRow(Storage):
+    """ Minimal pyDAL Row stub supporting attribute and 'table.field' access """
+
+    def __getitem__(self, key):
+        if key not in self and isinstance(key, str) and "." in key:
+            table, field = key.split(".", 1)
+            return super().__getitem__(table)[field]
+        return super().__getitem__(key)
+
+# =============================================================================
+class FakeRows(list):
+    """ Minimal pyDAL Rows stub supporting .first() and .as_dict(key=...) """
+
+    def first(self):
+        return self[0] if self else None
+
+    def as_dict(self, key="id"):
+        result = {}
+        if "." in key:
+            table, field = key.split(".", 1)
+            for row in self:
+                result[row[table][field]] = row
+        else:
+            for row in self:
+                result[row[key]] = row
+        return result
+
+# =============================================================================
+class FakeDB:
+    """ Minimal pyDAL DB stub returning FakeRows and recording updates """
+
+    def __init__(self, rows=None):
+        self._rows = list(rows) if rows is not None else []
+        self.queries = []
+        self.updates = []
+
+    def __call__(self, query):
+        self.queries.append(query)
+        db_ref = self
+
+        class FakeSet:
+            def select(self, *fields, **kwargs):
+                return FakeRows(db_ref._rows)
+
+            def update(self, **kwargs):
+                db_ref.updates.append((query, dict(kwargs)))
+                return 1
+
+        return FakeSet()
+
+# =============================================================================
+class GISControllerTestCase(unittest.TestCase):
+    """ Unit tests for controllers/gis.py """
+
+    # -------------------------------------------------------------------------
+    @contextmanager
+    def load_gis_controller(self,
+                            function="index",
+                            args=None,
+                            args_obj=None,
+                            get_vars=None,
+                            post_vars=None,
+                            request_method="GET",
+                            body=None,
+                            language="en",
+                            overrides=None):
+        """
+            Load controllers/gis.py in an isolated request/response context
+            and restore all mutated web2py globals on exit.
+        """
+
+        request = current.request
+        response = current.response
+        session = current.session
+        s3 = response.s3
+        log = current.log
+
+        has_session_s3 = session.s3 is not None
+        if not has_session_s3:
+            session.s3 = Storage()
+
+        has_request_method = "request_method" in request.env
+        orig_request_method = request.env.get("request_method")
+
+        state = Storage(
+            controller = request.controller,
+            function = request.function,
+            args_class = request.args.__class__,
+            args = list(request.args),
+            vars = Storage(request.vars),
+            _vars = Storage(getattr(request, "_vars", request.vars)),
+            get_vars = Storage(request.get_vars),
+            _get_vars = Storage(getattr(request, "_get_vars", request.get_vars)),
+            post_vars = Storage(request.post_vars),
+            _post_vars = Storage(getattr(request, "_post_vars", request.post_vars)),
+            has_request_method = has_request_method,
+            request_method = orig_request_method,
+            body = getattr(request, "body", None),
+            headers = dict(response.headers),
+            prep = getattr(s3, "prep", None),
+            postp = getattr(s3, "postp", None),
+            filter = getattr(s3, "filter", None),
+            has_session_s3 = has_session_s3,
+            language = session.s3.get("language"),
+            log_debug = log.debug,
+            )
+
+        request.controller = "gis"
+        request.function = function
+        request.args = args_obj if args_obj is not None else state.args_class(list(args) if args else [])
+
+        gvars = Storage(get_vars or {})
+        pvars = Storage(post_vars or {})
+        all_vars = Storage(gvars)
+        all_vars.update(pvars)
+
+        request._vars = all_vars
+        request.vars = all_vars
+        request._get_vars = gvars
+        request.get_vars = gvars
+        request._post_vars = pvars
+        request.post_vars = pvars
+        request.env.request_method = request_method
+        if body is not None:
+            request.body = body
+
+        s3.prep = None
+        s3.postp = None
+        s3.filter = None
+        session.s3.language = language
+
+        debug_logs = []
+
+        def record_debug(message, value=None):
+            debug_logs.append((message, value))
+
+        log.debug = record_debug
+
+        calls = []
+
+        def crud_controller(*cargs, **ckwargs):
+            call = Storage(args = cargs,
+                           kwargs = ckwargs,
+                           prep = response.s3.prep,
+                           postp = response.s3.postp,
+                           filter = getattr(response.s3, "filter", None),
+                           )
+            calls.append(call)
+            return call
+
+        def redirect(url, *rargs, **rkwargs):
+            raise ControllerRedirect(url)
+
+        env = current.globalenv.copy()
+        env.update({"request": request,
+                    "response": response,
+                    "session": session,
+                    "db": current.db,
+                    "s3db": current.s3db,
+                    "settings": current.deployment_settings,
+                    "auth": current.auth,
+                    "s3": s3,
+                    "get_vars": request.get_vars,
+                    "current": current,
+                    "crud_controller": crud_controller,
+                    "redirect": redirect,
+                    "s3_redirect_default": redirect,
+                    })
+        if overrides:
+            env.update(overrides)
+
+        path = os.path.join(current.request.folder, "controllers", "gis.py")
+
+        try:
+            module = runpy.run_path(path, init_globals=env)
+            yield Storage(module=module, calls=calls, debug_logs=debug_logs)
+        finally:
+            request.controller = state.controller
+            request.function = state.function
+            request.args = state.args_class(state.args)
+            request._vars = Storage(state._vars)
+            request.vars = Storage(state.vars)
+            request._get_vars = Storage(state._get_vars)
+            request.get_vars = Storage(state.get_vars)
+            request._post_vars = Storage(state._post_vars)
+            request.post_vars = Storage(state.post_vars)
+            if state.has_request_method:
+                request.env.request_method = state.request_method
+            elif "request_method" in request.env:
+                del request.env["request_method"]
+            request.body = state.body
+            response.headers.clear()
+            response.headers.update(state.headers)
+            s3.prep = state.prep
+            s3.postp = state.postp
+            s3.filter = state.filter
+            if state.has_session_s3:
+                session.s3.language = state.language
+            else:
+                session.s3 = None
+            log.debug = state.log_debug
+
+    # -------------------------------------------------------------------------
+    def test_controller_module_loads(self):
+        """ Verify controllers/gis.py loads and exposes target actions """
+
+        with self.load_gis_controller() as ctx:
+            for name in ("define_map",
+                         "ldata",
+                         "hdata",
+                         "l0",
+                         "config",
+                         "geocode_manual",
+                         "maps"):
+                self.assertIn(name, ctx.module)
+                self.assertTrue(callable(ctx.module[name]))
+
+# =============================================================================
+if __name__ == "__main__":
+
+    run_suite(
+        GISControllerTestCase,
+        )
+
+# END ========================================================================
