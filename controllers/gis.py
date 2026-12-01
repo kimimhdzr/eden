@@ -136,7 +136,8 @@ def define_map(height = None,
     if config:
         try:
             config = int(config)
-        except:
+        except (ValueError, TypeError) as e:
+            current.log.debug("gis.define_map: invalid config var %r" % (config,), value=e)
             config = None
         else:
             config = gis.set_config(config)
