@@ -15,13 +15,29 @@ from gluon.storage import Storage
 
 from unit_tests import run_suite
 
-# =============================================================================
-class ControllerRedirect(Exception):
-    """ Sentinel raised by stubbed redirect() in controller tests """
+__all__ = ("GISControllerTestCase",)
 
-    def __init__(self, url):
-        self.url = url
-        super().__init__(url)
+# =============================================================================
+class _LogProxy:
+    """ Read-through proxy for current.log capturing debug() calls """
+
+    def __init__(self, target, record_debug):
+        self._target = target
+        self.debug = record_debug
+
+    def __getattr__(self, name):
+        return getattr(self._target, name)
+
+# =============================================================================
+class _CurrentProxy:
+    """ Read-through proxy for gluon.current isolating current.log """
+
+    def __init__(self, target, log_proxy):
+        self._target = target
+        self.log = log_proxy
+
+    def __getattr__(self, name):
+        return getattr(self._target, name)
 
 # =============================================================================
 class FakeQuery:
@@ -50,12 +66,6 @@ class FakeField:
 
     def __ne__(self, other):
         return FakeQuery(("!=", self.name, other))
-
-    def like(self, pattern):
-        return FakeQuery(("like", self.name, pattern))
-
-    def belongs(self, values):
-        return FakeQuery(("belongs", self.name, values))
 
 # =============================================================================
 class FakeTable:
@@ -119,11 +129,9 @@ class FakeDB:
 
     def __init__(self, rows=None):
         self._rows = list(rows) if rows is not None else []
-        self.queries = []
         self.updates = []
 
     def __call__(self, query):
-        self.queries.append(query)
         db_ref = self
 
         class FakeSet:
@@ -161,11 +169,12 @@ class GISControllerTestCase(unittest.TestCase):
         response = current.response
         session = current.session
         s3 = response.s3
-        log = current.log
 
-        has_session_s3 = session.s3 is not None
-        if not has_session_s3:
-            session.s3 = Storage()
+        had_session_s3_key = "s3" in session
+        orig_session_s3 = session.get("s3")
+        has_session_s3 = orig_session_s3 is not None
+        has_language = has_session_s3 and "language" in orig_session_s3
+        orig_language = orig_session_s3.get("language") if has_session_s3 else None
 
         has_request_method = "request_method" in request.env
         orig_request_method = request.env.get("request_method")
@@ -183,85 +192,80 @@ class GISControllerTestCase(unittest.TestCase):
             _post_vars = Storage(getattr(request, "_post_vars", request.post_vars)),
             has_request_method = has_request_method,
             request_method = orig_request_method,
-            body = getattr(request, "body", None),
+            _body = getattr(request, "_body", None),
             headers = dict(response.headers),
             prep = getattr(s3, "prep", None),
             postp = getattr(s3, "postp", None),
             filter = getattr(s3, "filter", None),
+            had_session_s3_key = had_session_s3_key,
+            orig_session_s3 = orig_session_s3,
             has_session_s3 = has_session_s3,
-            language = session.s3.get("language"),
-            log_debug = log.debug,
+            has_language = has_language,
+            language = orig_language,
             )
-
-        request.controller = "gis"
-        request.function = function
-        request.args = args_obj if args_obj is not None else state.args_class(list(args) if args else [])
-
-        gvars = Storage(get_vars or {})
-        pvars = Storage(post_vars or {})
-        all_vars = Storage(gvars)
-        all_vars.update(pvars)
-
-        request._vars = all_vars
-        request.vars = all_vars
-        request._get_vars = gvars
-        request.get_vars = gvars
-        request._post_vars = pvars
-        request.post_vars = pvars
-        request.env.request_method = request_method
-        if body is not None:
-            request.body = body
-
-        s3.prep = None
-        s3.postp = None
-        s3.filter = None
-        session.s3.language = language
 
         debug_logs = []
 
         def record_debug(message, value=None):
             debug_logs.append((message, value))
 
-        log.debug = record_debug
-
-        calls = []
+        current_proxy = _CurrentProxy(current, _LogProxy(current.log, record_debug))
 
         def crud_controller(*cargs, **ckwargs):
-            call = Storage(args = cargs,
+            return Storage(args = cargs,
                            kwargs = ckwargs,
                            prep = response.s3.prep,
                            postp = response.s3.postp,
                            filter = getattr(response.s3, "filter", None),
                            )
-            calls.append(call)
-            return call
-
-        def redirect(url, *rargs, **rkwargs):
-            raise ControllerRedirect(url)
-
-        env = current.globalenv.copy()
-        env.update({"request": request,
-                    "response": response,
-                    "session": session,
-                    "db": current.db,
-                    "s3db": current.s3db,
-                    "settings": current.deployment_settings,
-                    "auth": current.auth,
-                    "s3": s3,
-                    "get_vars": request.get_vars,
-                    "current": current,
-                    "crud_controller": crud_controller,
-                    "redirect": redirect,
-                    "s3_redirect_default": redirect,
-                    })
-        if overrides:
-            env.update(overrides)
 
         path = os.path.join(current.request.folder, "controllers", "gis.py")
 
         try:
+            request.controller = "gis"
+            request.function = function
+            request.args = args_obj if args_obj is not None else state.args_class(list(args) if args else [])
+
+            gvars = Storage(get_vars or {})
+            pvars = Storage(post_vars or {})
+            all_vars = Storage(gvars)
+            all_vars.update(pvars)
+
+            request._vars = all_vars
+            request.vars = all_vars
+            request._get_vars = gvars
+            request.get_vars = gvars
+            request._post_vars = pvars
+            request.post_vars = pvars
+            request.env.request_method = request_method
+            if body is not None:
+                request._body = body
+
+            s3.prep = None
+            s3.postp = None
+            s3.filter = None
+            if not has_session_s3:
+                session.s3 = Storage()
+            session.s3.language = language
+
+            env = current.globalenv.copy()
+            env.update({"request": request,
+                        "response": response,
+                        "session": session,
+                        "db": current.db,
+                        "s3db": current.s3db,
+                        "settings": current.deployment_settings,
+                        "auth": current.auth,
+                        "s3": s3,
+                        "get_vars": request.get_vars,
+                        "current": current_proxy,
+                        "crud_controller": crud_controller,
+                        })
+            if overrides:
+                env.update(overrides)
+
             module = runpy.run_path(path, init_globals=env)
-            yield Storage(module=module, calls=calls, debug_logs=debug_logs)
+            yield Storage(module=module, debug_logs=debug_logs)
         finally:
             request.controller = state.controller
             request.function = state.function
@@ -276,17 +280,21 @@ class GISControllerTestCase(unittest.TestCase):
                 request.env.request_method = state.request_method
             elif "request_method" in request.env:
                 del request.env["request_method"]
-            request.body = state.body
+            request._body = state._body
             response.headers.clear()
             response.headers.update(state.headers)
             s3.prep = state.prep
             s3.postp = state.postp
             s3.filter = state.filter
             if state.has_session_s3:
-                session.s3.language = state.language
+                if state.has_language:
+                    session.s3.language = state.language
+                else:
+                    session.s3.pop("language", None)
+            elif state.had_session_s3_key:
+                session.s3 = state.orig_session_s3
             else:
-                session.s3 = None
-            log.debug = state.log_debug
+                session.pop("s3", None)
 
     # -------------------------------------------------------------------------
     def test_controller_module_loads(self):
@@ -793,7 +801,7 @@ class GISControllerTestCase(unittest.TestCase):
         payload = {"map": {"center": [0, 0], "zoom": 3, "layers": [123]}}
         for method, args in (("POST", []), ("PUT", ["9"])):
             with self.subTest(method=method):
-                with self.assertRaises(AttributeError):
+                with self.assertRaisesRegex(AttributeError, "'int' object has no attribute 'get'"):
                     self._run_maps(method, payload, args=args)
 
 # =============================================================================
