@@ -598,6 +598,68 @@ class GISControllerTestCase(unittest.TestCase):
                 self.assertNotIn("id", parsed)
                 self.assertEqual(parsed["status"], "success")
 
+    # -------------------------------------------------------------------------
+    def _run_geocode_manual_prep(self, method, db_rows, record_id=7):
+        """ Invoke geocode_manual() with isolated stubs and run its captured prep() """
+
+        show_map_calls = []
+
+        def show_map(**kwargs):
+            show_map_calls.append(kwargs)
+            return "<geocode-map>"
+
+        overrides = {
+            "db": FakeDB(rows=db_rows),
+            "s3db": Storage(gis_location=FakeTable("gis_location"),
+                            configure=lambda *a, **kw: None),
+            "gis": Storage(get_config=lambda: Storage(lat=10.0, lon=20.0, zoom=5),
+                           show_map=show_map),
+        }
+        with self.load_gis_controller(function="geocode_manual",
+                                      overrides=overrides) as ctx:
+            call = ctx.module["geocode_manual"]()
+            r = Storage(method=method, record=Storage(id=record_id), id=record_id)
+            prep_result = call.prep(r)
+        return prep_result, show_map_calls
+
+    # -------------------------------------------------------------------------
+    def test_geocode_manual_prep_update_uses_location_coords(self):
+        """ geocode_manual() prep() on update uses coordinates from DB location """
+
+        row = Storage(lat=1.5, lon=2.5, level=None)
+        prep_result, show_map_calls = self._run_geocode_manual_prep(
+            method="update",
+            db_rows=[row],
+        )
+
+        self.assertTrue(prep_result)
+        self.assertEqual(len(show_map_calls), 1)
+        self.assertEqual(show_map_calls[0]["lat"], 1.5)
+        self.assertEqual(show_map_calls[0]["lon"], 2.5)
+        self.assertEqual(show_map_calls[0]["zoom"], 7)
+        self.assertTrue(show_map_calls[0]["add_feature"])
+        self.assertFalse(show_map_calls[0]["add_feature_active"])
+
+    # -------------------------------------------------------------------------
+    def test_geocode_manual_prep_read_without_coords_uses_config_defaults(self):
+        """ geocode_manual() prep() on read falls back to config lat/lon when missing """
+
+        for label, rows in (("null_coords", [Storage(lat=None, lon=None, level=None)]),
+                            ("missing_record", [])):
+            with self.subTest(case=label):
+                prep_result, show_map_calls = self._run_geocode_manual_prep(
+                    method="read",
+                    db_rows=rows,
+                )
+
+                self.assertTrue(prep_result)
+                self.assertEqual(len(show_map_calls), 1)
+                self.assertEqual(show_map_calls[0]["lat"], 10.0)
+                self.assertEqual(show_map_calls[0]["lon"], 20.0)
+                self.assertEqual(show_map_calls[0]["zoom"], 7)
+                self.assertFalse(show_map_calls[0]["add_feature"])
+                self.assertFalse(show_map_calls[0]["add_feature_active"])
+
 # =============================================================================
 if __name__ == "__main__":
 
