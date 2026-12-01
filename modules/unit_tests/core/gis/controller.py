@@ -660,6 +660,142 @@ class GISControllerTestCase(unittest.TestCase):
                 self.assertFalse(show_map_calls[0]["add_feature"])
                 self.assertFalse(show_map_calls[0]["add_feature_active"])
 
+    # -------------------------------------------------------------------------
+    def _run_maps(self, method, payload, args=None):
+        """ Invoke maps() with isolated gis_wmc / gis_wmc_layer stubs """
+
+        wmc_table = FakeTable("gis_wmc")
+        layer_table = FakeTable("gis_wmc_layer")
+        fake_db = FakeDB(rows=[])
+        overrides = {
+            "db": fake_db,
+            "s3db": Storage(gis_wmc=wmc_table, gis_wmc_layer=layer_table),
+        }
+        body = io.StringIO(json.dumps(payload))
+        with self.load_gis_controller(function="maps",
+                                      args=args,
+                                      request_method=method,
+                                      body=body,
+                                      overrides=overrides) as ctx:
+            result = ctx.module["maps"]()
+        return result, wmc_table, layer_table, fake_db
+
+    # -------------------------------------------------------------------------
+    def test_maps_post_optional_layer_keys_default_to_none(self):
+        """ maps() POST defaults omitted optional layer keys to None """
+
+        payload = {
+            "map": {
+                "center": [12.3, 45.6],
+                "zoom": 8,
+                "layers": [
+                    {"source": "osm", "visibility": True, "title": "Base"},
+                ],
+            }
+        }
+        result, wmc_table, layer_table, _ = self._run_maps("POST", payload)
+
+        self.assertEqual(json.loads(result), {"id": 1})
+        self.assertEqual(len(layer_table.inserted), 1)
+        layer = layer_table.inserted[0]
+        self.assertEqual(layer["source"], "osm")
+        self.assertIs(layer["visibility"], True)
+        self.assertEqual(layer["title"], "Base")
+        for key in ("opacity", "name", "type_", "group_", "fixed", "img_format", "transparent"):
+            self.assertIsNone(layer[key])
+        self.assertEqual(wmc_table.inserted[0]["layer_id"], [1])
+
+    # -------------------------------------------------------------------------
+    def test_maps_post_optional_layer_keys_preserved(self):
+        """ maps() POST preserves all provided optional layer keys """
+
+        payload = {
+            "map": {
+                "center": [12.3, 45.6],
+                "zoom": 8,
+                "layers": [
+                    {
+                        "source": "wms",
+                        "visibility": True,
+                        "title": "Roads",
+                        "opacity": 0.7,
+                        "name": "roads",
+                        "type": "WMS",
+                        "group": "overlay",
+                        "fixed": True,
+                        "format": "image/png",
+                        "transparent": True,
+                    },
+                ],
+            }
+        }
+        result, _, layer_table, _ = self._run_maps("POST", payload)
+
+        self.assertEqual(json.loads(result), {"id": 1})
+        layer = layer_table.inserted[0]
+        self.assertEqual(layer["opacity"], 0.7)
+        self.assertEqual(layer["name"], "roads")
+        self.assertEqual(layer["type_"], "WMS")
+        self.assertEqual(layer["group_"], "overlay")
+        self.assertIs(layer["fixed"], True)
+        self.assertEqual(layer["img_format"], "image/png")
+        self.assertIs(layer["transparent"], True)
+
+    # -------------------------------------------------------------------------
+    def test_maps_put_optional_layer_keys_default_to_none_and_preserved(self):
+        """ maps() PUT defaults omitted optional keys to None and preserves provided ones """
+
+        payload = {
+            "map": {
+                "center": [1.0, 2.0],
+                "zoom": 6,
+                "layers": [
+                    {"source": "osm", "visibility": False, "title": "Minimal"},
+                    {
+                        "source": "wms",
+                        "visibility": True,
+                        "title": "Full",
+                        "opacity": 0.5,
+                        "name": "full",
+                        "type": "WMS",
+                        "group": "background",
+                        "fixed": False,
+                        "format": "image/jpeg",
+                        "transparent": False,
+                    },
+                ],
+            }
+        }
+        result, _, layer_table, fake_db = self._run_maps("PUT", payload, args=["9"])
+
+        self.assertEqual(json.loads(result), {"id": "9"})
+        self.assertEqual(len(layer_table.inserted), 2)
+        minimal = layer_table.inserted[0]
+        for key in ("opacity", "name", "type_", "group_", "fixed", "img_format", "transparent"):
+            self.assertIsNone(minimal[key])
+
+        full = layer_table.inserted[1]
+        self.assertEqual(full["opacity"], 0.5)
+        self.assertEqual(full["name"], "full")
+        self.assertEqual(full["type_"], "WMS")
+        self.assertEqual(full["group_"], "background")
+        self.assertIs(full["fixed"], False)
+        self.assertEqual(full["img_format"], "image/jpeg")
+        self.assertIs(full["transparent"], False)
+
+        self.assertEqual(len(fake_db.updates), 1)
+        self.assertEqual(fake_db.updates[0][1]["layer_id"], [1, 2])
+
+    # -------------------------------------------------------------------------
+    def test_maps_non_dict_layer_fails_fast(self):
+        """ Non-dict layer entry in maps() POST/PUT raises AttributeError immediately """
+
+        payload = {"map": {"center": [0, 0], "zoom": 3, "layers": [123]}}
+        for method, args in (("POST", []), ("PUT", ["9"])):
+            with self.subTest(method=method):
+                with self.assertRaises(AttributeError):
+                    self._run_maps(method, payload, args=args)
+
 # =============================================================================
 if __name__ == "__main__":
 
