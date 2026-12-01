@@ -686,7 +686,7 @@ def ldata():
     req_args = request.args
     try:
         location_id = req_args[0]
-    except:
+    except IndexError:
         raise HTTP(400)
 
     s3base.s3_keep_messages()
@@ -837,7 +837,7 @@ def hdata():
 
     try:
         location_id = request.args[0]
-    except:
+    except IndexError:
         raise HTTP(400)
 
     response.headers["Content-Type"] = "application/json"
@@ -919,7 +919,7 @@ def l0():
 
     try:
         record_id = request.args[0]
-    except:
+    except IndexError:
         item = current.xml.json_message(False, 400, "Need to specify a record ID!")
         raise HTTP(400, body=item)
 
