@@ -431,6 +431,125 @@ class GISControllerTestCase(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "boom"):
                         ctx.module[fn_name]()
 
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _make_ldata_row(loc_id, name, level, parent=None, name_l10n=None, translate=False):
+        """ Build a flat or joined FakeRow matching ldata() query output """
+
+        loc = FakeRow(id=loc_id,
+                      name=name,
+                      level=level,
+                      parent=parent,
+                      lon_min=None,
+                      lat_min=None,
+                      lon_max=None,
+                      lat_max=None)
+        if translate:
+            return FakeRow(gis_location=loc,
+                           gis_location_name=FakeRow(name_l10n=name_l10n))
+        return loc
+
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _make_ldata_overrides(rows, translate=False):
+        """ Build isolated db/s3db/settings/s3base stubs for ldata() tests """
+
+        return {
+            "db": FakeDB(rows=rows),
+            "s3db": Storage(gis_location=FakeTable("gis_location"),
+                            gis_location_name=FakeTable("gis_location_name")),
+            "settings": Storage(get_L10n_translate_gis_location=lambda: translate),
+            "s3base": Storage(s3_keep_messages=lambda: None),
+        }
+
+    # -------------------------------------------------------------------------
+    def test_ldata_unknown_location_returns_empty_json_and_logs(self):
+        """ Unknown location_id in ldata() returns '{}' and logs KeyError """
+
+        for translate, lang in ((False, "en"), (True, "fr")):
+            with self.subTest(translate=translate):
+                overrides = self._make_ldata_overrides(rows=[], translate=translate)
+                with self.load_gis_controller(function="ldata",
+                                              args=["999"],
+                                              language=lang,
+                                              overrides=overrides) as ctx:
+                    result = ctx.module["ldata"]()
+
+                self.assertEqual(result, "{}")
+                self.assertEqual(len(ctx.debug_logs), 1)
+                msg, exc = ctx.debug_logs[0]
+                self.assertIn("gis.ldata", msg)
+                self.assertIn("999", msg)
+                self.assertIsInstance(exc, KeyError)
+
+    # -------------------------------------------------------------------------
+    def test_ldata_none_level_returns_empty_json_and_logs(self):
+        """ Location with level=None in ldata() returns '{}' and logs TypeError """
+
+        for translate, lang in ((False, "en"), (True, "fr")):
+            with self.subTest(translate=translate):
+                rows = [self._make_ldata_row(10, "Point", None, translate=translate)]
+                overrides = self._make_ldata_overrides(rows=rows, translate=translate)
+                with self.load_gis_controller(function="ldata",
+                                              args=["10"],
+                                              language=lang,
+                                              overrides=overrides) as ctx:
+                    result = ctx.module["ldata"]()
+
+                self.assertEqual(result, "{}")
+                self.assertEqual(len(ctx.debug_logs), 1)
+                msg, exc = ctx.debug_logs[0]
+                self.assertIn("gis.ldata", msg)
+                self.assertIn("10", msg)
+                self.assertIsInstance(exc, TypeError)
+
+    # -------------------------------------------------------------------------
+    def test_ldata_non_numeric_level_returns_empty_json_and_logs(self):
+        """ Location with non-numeric level (e.g. 'GR') returns '{}' and logs ValueError """
+
+        for translate, lang in ((False, "en"), (True, "fr")):
+            with self.subTest(translate=translate):
+                rows = [self._make_ldata_row(10, "Group", "GR", translate=translate)]
+                overrides = self._make_ldata_overrides(rows=rows, translate=translate)
+                with self.load_gis_controller(function="ldata",
+                                              args=["10"],
+                                              language=lang,
+                                              overrides=overrides) as ctx:
+                    result = ctx.module["ldata"]()
+
+                self.assertEqual(result, "{}")
+                self.assertEqual(len(ctx.debug_logs), 1)
+                msg, exc = ctx.debug_logs[0]
+                self.assertIn("gis.ldata", msg)
+                self.assertIn("10", msg)
+                self.assertIsInstance(exc, ValueError)
+
+    # -------------------------------------------------------------------------
+    def test_ldata_valid_l0_returns_children_json(self):
+        """ Valid L0 parent with L1 child returns child JSON with zero debug logs """
+
+        for translate, lang in ((False, "en"), (True, "fr")):
+            with self.subTest(translate=translate):
+                rows = [
+                    self._make_ldata_row(10, "Country", "L0",
+                                         name_l10n="Pays", translate=translate),
+                    self._make_ldata_row(11, "Region", "L1", parent=10,
+                                         name_l10n="Région", translate=translate),
+                ]
+                overrides = self._make_ldata_overrides(rows=rows, translate=translate)
+                with self.load_gis_controller(function="ldata",
+                                              args=["10"],
+                                              language=lang,
+                                              overrides=overrides) as ctx:
+                    result = ctx.module["ldata"]()
+
+                data = json.loads(result)
+                self.assertIn("11", data)
+                self.assertEqual(data["11"]["l"], 1)
+                self.assertEqual(data["11"]["f"], 10)
+                self.assertEqual(data["11"]["n"], "Région" if translate else "Region")
+                self.assertEqual(ctx.debug_logs, [])
+
 # =============================================================================
 if __name__ == "__main__":
 

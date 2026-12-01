@@ -744,12 +744,14 @@ def ldata():
         if translate:
             try:
                 id_level = int(locations.as_dict(key="gis_location.id")[location_id]["gis_location"]["level"][1:])
-            except:
+            except (KeyError, TypeError, ValueError) as e:
+                current.log.debug("gis.ldata: unable to resolve level for location %s" % location_id, value=e)
                 return "{}"
         else:
             try:
                 id_level = int(locations.as_dict()[location_id]["level"][1:])
-            except:
+            except (KeyError, TypeError, ValueError) as e:
+                current.log.debug("gis.ldata: unable to resolve level for location %s" % location_id, value=e)
                 return "{}"
 
         output_level = id_level + 1
