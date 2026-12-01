@@ -3663,14 +3663,8 @@ def maps():
         # Layers
         layers = []
         for layer in source["map"]["layers"]:
-            try:
-                opacity = layer["opacity"]
-            except:
-                opacity = None
-            try:
-                name = layer["name"]
-            except:
-                name = None
+            opacity = layer.get("opacity")
+            name = layer.get("name")
             query = (ltable.source == layer["source"]) & \
                     (ltable.name == name) & \
                     (ltable.visibility == layer["visibility"]) & \
@@ -3683,26 +3677,11 @@ def maps():
                 layers.append(_layer.id)
             else:
                 # This is a new layer
-                try:
-                    type_ = layer["type"]
-                except:
-                    type_ = None
-                try:
-                    group_ = layer["group"]
-                except:
-                    group_ = None
-                try:
-                    fixed = layer["fixed"]
-                except:
-                    fixed = None
-                try:
-                    format = layer["format"]
-                except:
-                    format = None
-                try:
-                    transparent = layer["transparent"]
-                except:
-                    transparent = None
+                type_ = layer.get("type")
+                group_ = layer.get("group")
+                fixed = layer.get("fixed")
+                format = layer.get("format")
+                transparent = layer.get("transparent")
                 # Add a new record to the gis_wmc_layer table
                 _layer = ltable.insert(source = layer["source"],
                                        name = name,
@@ -3748,14 +3727,8 @@ def maps():
         # Layers
         layers = []
         for layer in source["map"]["layers"]:
-            try:
-                opacity = layer["opacity"]
-            except:
-                opacity = None
-            try:
-                name = layer["name"]
-            except:
-                name = None
+            opacity = layer.get("opacity")
+            name = layer.get("name")
             query = (ltable.source == layer["source"]) & \
                     (ltable.name == name) & \
                     (ltable.visibility == layer["visibility"]) & \
@@ -3768,26 +3741,11 @@ def maps():
                 layers.append(_layer.id)
             else:
                 # This is a new layer
-                try:
-                    type_ = layer["type"]
-                except:
-                    type_ = None
-                try:
-                    group_ = layer["group"]
-                except:
-                    group_ = None
-                try:
-                    fixed = layer["fixed"]
-                except:
-                    fixed = None
-                try:
-                    format = layer["format"]
-                except:
-                    format = None
-                try:
-                    transparent = layer["transparent"]
-                except:
-                    transparent = None
+                type_ = layer.get("type")
+                group_ = layer.get("group")
+                fixed = layer.get("fixed")
+                format = layer.get("format")
+                transparent = layer.get("transparent")
                 # Add a new record to the gis_wmc_layer table
                 _layer = ltable.insert(source = layer["source"],
                                        name = name,
