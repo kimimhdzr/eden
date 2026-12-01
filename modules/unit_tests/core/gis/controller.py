@@ -550,6 +550,54 @@ class GISControllerTestCase(unittest.TestCase):
                 self.assertEqual(data["11"]["n"], "Région" if translate else "Region")
                 self.assertEqual(ctx.debug_logs, [])
 
+    # -------------------------------------------------------------------------
+    def _run_config_postp(self, post_vars, item_payload, config_id=42):
+        """ Invoke config() to capture postp() and run it on a url-representation payload """
+
+        fake_s3db = Storage(set_method=lambda *a, **kw: None,
+                            gis_rheader=None,
+                            gis_layer_config=FakeTable("gis_layer_config"))
+        with self.load_gis_controller(function="config",
+                                      post_vars=post_vars,
+                                      overrides={"s3db": fake_s3db}) as ctx:
+            call = ctx.module["config"]()
+            r = Storage(interactive=False, representation="url", id=config_id)
+            output = {"item": json.dumps(item_payload)}
+            result = call.postp(r, output)
+            return json.loads(result["item"])
+
+    # -------------------------------------------------------------------------
+    def test_config_postp_temp_removes_message_and_sets_id(self):
+        """ config() postp() with temp=True removes optional message and sets id """
+
+        for payload in ({"status": "success", "message": "Saved"},
+                        {"status": "success"}):
+            with self.subTest(has_message="message" in payload):
+                parsed = self._run_config_postp(
+                    post_vars={"temp": True, "layers": "[]"},
+                    item_payload=payload,
+                    config_id=42,
+                )
+                self.assertNotIn("message", parsed)
+                self.assertEqual(parsed["id"], 42)
+                self.assertEqual(parsed["status"], "success")
+
+    # -------------------------------------------------------------------------
+    def test_config_postp_hide_removes_message(self):
+        """ config() postp() with hide=True removes optional message without setting id """
+
+        for payload in ({"status": "success", "message": "Saved"},
+                        {"status": "success"}):
+            with self.subTest(has_message="message" in payload):
+                parsed = self._run_config_postp(
+                    post_vars={"hide": True, "layers": "[]"},
+                    item_payload=payload,
+                    config_id=42,
+                )
+                self.assertNotIn("message", parsed)
+                self.assertNotIn("id", parsed)
+                self.assertEqual(parsed["status"], "success")
+
 # =============================================================================
 if __name__ == "__main__":
 
