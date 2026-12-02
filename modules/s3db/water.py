@@ -65,6 +65,20 @@ class WaterWellModel(DataModel):
                      CommentsField(),
                      )
 
+        # CRUD strings
+        crud_strings[tablename] = Storage(
+            label_create = T("Create Well"),
+            title_display = T("Well Details"),
+            title_list = T("Wells"),
+            title_update = T("Edit Well"),
+            title_map = T("Map of Wells"),
+            label_list_button = T("List Wells"),
+            label_delete_button = T("Delete Well"),
+            msg_record_created = T("Well added"),
+            msg_record_modified = T("Well updated"),
+            msg_record_deleted = T("Well deleted"),
+            msg_list_empty = T("No Wells currently registered"))
+
 # =============================================================================
 class WaterModel(DataModel):
     """
