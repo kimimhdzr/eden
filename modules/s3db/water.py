@@ -37,15 +37,12 @@ from core.ui.layouts import PopupLink
 # =============================================================================
 class WaterWellModel(DataModel):
 
-    names = (#"water_well_type",
-             "water_well",
-             #"water_well_status",
+    names = ("water_well",
              )
 
     def model(self):
 
         T = current.T
-        db = current.db
 
         crud_strings = current.response.s3.crud_strings
         define_table = self.define_table
@@ -77,8 +74,6 @@ class WaterModel(DataModel):
              "water_zone",
              "water_river",
              "water_gauge",
-             #"water_debris_basin",
-             #"water_reservoir",
              )
 
     def model(self):
@@ -197,18 +192,6 @@ class WaterModel(DataModel):
             msg_record_deleted = T("River deleted"),
             msg_list_empty = T("No Rivers currently registered"))
 
-        #represent = S3Represent(lookup = tablename)
-        #river_id = FieldTemplate("river_id", "reference %s" % tablename,
-        #                         label = T("River"),
-        #                         ondelete = "RESTRICT",
-        #                         represent = represent,
-        #                         requires = IS_EMPTY_OR(IS_ONE_OF(db, "water_river.id", represent)),
-        #                         comment = PopupLink(c = "water",
-        #                                             f = "river",
-        #                                             title = ADD_RIVER,
-        #                                             ),
-        #                         )
-
         # -----------------------------------------------------------------------------
         # Gauges
         #
@@ -228,7 +211,6 @@ class WaterModel(DataModel):
                      Field("code",
                            label = T("Code"),
                            ),
-                     #super_link("source_id", "doc_source_entity"),
                      location_id(),
                      Field("url",
                            label = T("URL"),
@@ -262,56 +244,6 @@ class WaterModel(DataModel):
             msg_record_modified = T("Gauge updated"),
             msg_record_deleted = T("Gauge deleted"),
             msg_list_empty = T("No Gauges currently registered"))
-
-        # -----------------------------------------------------------------------------
-        # Debris Basins
-        # http://dpw.lacounty.gov/wrd/sediment/why_move_dirt.cfm
-        #
-        #tablename = "water_debris_basin"
-        #define_table(tablename,
-        #             Field("name",
-        #                   label = T("Name"),
-        #                   ),
-        #             location_id(),
-        #             CommentsField(),
-        #             )
-
-        #crud_strings[tablename] = Storage(
-        #    label_create = T("Create Debris Basin"),
-        #    title_display = T("Debris Basin Details"),
-        #    title_list = T("Debris Basins"),
-        #    title_update = T("Edit Debris Basin"),
-        #    title_map = T("Map of Debris Basins"),
-        #    label_list_button = T("List Debris Basins"),
-        #    msg_record_created = T("Debris Basin added"),
-        #    msg_record_modified = T("Debris Basin updated"),
-        #    msg_record_deleted = T("Debris Basin deleted"),
-        #    msg_list_empty = T("No Debris Basins currently registered"))
-
-        # -----------------------------------------------------------------------------
-        # Reservoirs
-        # Water Storage areas
-        #
-        #tablename = "water_reservoir"
-        #define_table(tablename,
-        #             Field("name",
-        #                   label = T("Name"),
-        #                   ),
-        #             location_id(),
-        #             CommentsField(),
-        #             )
-
-        #crud_strings[tablename] = Storage(
-        #    label_create = T("Create Reservoir"),
-        #    title_display = T("Reservoir Details"),
-        #    title_list = T("Reservoirs"),
-        #    title_update = T("Edit Reservoir"),
-        #    title_map = T("Map of Reservoirs"),
-        #    label_list_button = T("List Reservoirs"),
-        #    msg_record_created = T("Reservoir added"),
-        #    msg_record_modified = T("Reservoir updated"),
-        #    msg_record_deleted = T("Reservoir deleted"),
-        #    msg_list_empty = T("No Reservoirs currently registered"))
 
         # ---------------------------------------------------------------------
         # Pass names back to global scope (s3.*)
