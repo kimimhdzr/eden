@@ -142,6 +142,8 @@ class WaterModel(DataModel):
                            ),
                      Field("zone_type_id", db.water_zone_type,
                            label = T("Type"),
+                           # Deleting a zone type must not silently delete its zones
+                           ondelete = "RESTRICT",
                            represent = zone_type_represent,
                            requires = IS_EMPTY_OR(
                                        IS_ONE_OF(db, "water_zone_type.id",
