@@ -57,7 +57,7 @@ For CR7 in Sahana Eden, I mainly rely on **dependency analysis** because formal 
 | **S5** | Auth & mailer configuration wiring | `models/00_settings.py:138,174-175,191,207-213`; `modules/s3cfg.py:581,592,746,2778,2781,2784,2792` | Traced lock threshold getters (`get_auth_max_failed_logins`, `get_auth_failed_login_lock_timeout`) and mailer attachment; handle mail-disabled fallback and any new settings. |
 | **S6** | User view/template | `views/default/user.html:1,5,7-11` | Checked default view rendering for user actions; update form/view if a dedicated unlock code entry screen is needed. |
 
-![B1 Evidence](docs/impact-analysis/<your matric number>/[VERIFY-b1-screenshot.png])
+![Figure B1-1: commented-out river_id and the @ToDo](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/rg_1.png)
 *Figure B1-1: [Describe what your screenshot shows in `lock.py` / `auth.py`].*
 
 ---
@@ -72,7 +72,9 @@ I used three read-only repository search techniques: `rg` for static symbol/refe
 rg -n 'AccountLockingMixin|is_user_locked|handle_failed_login|unlock_user|send_user_locked_email|send_user_unlocked_email|registration_key|LOCKED|verify_email|customise_auth_user_controller' modules/core/aaa/lock.py modules/core/aaa/auth.py modules/core/methods/account.py controllers/default.py
 ```
 
-![Tool 1 Output](docs/impact-analysis/<your matric number>/[VERIFY-tool1-screenshot.png])
+![Figure B1-1: RG1](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/rg_1.png)
+![Figure B1-1: RG2](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/rg_2.png)
+![Figure B1-1: RG3](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/rg_3.png)
 *Figure B2-1: `rg` matches for the lock mixin, its callers, the registration verification flow, and the admin enable action.*
 
 * **Finding:** The output locates `AuthS3` inheritance and explicit lock-related calls in `login_bare`, `login`, and `login_user`, plus the `default.user` `verify_email` branch and `ManageUserAccount.enable_user`'s handling of `"failed"`. This is textual reference evidence, not a complete call graph: `auth()` dispatch and template/controller customization remain runtime indirection.
@@ -81,11 +83,22 @@ rg -n 'AccountLockingMixin|is_user_locked|handle_failed_login|unlock_user|send_u
 
 ```sh
 git grep -n -E 'registration_key|LOCKED|"failed"|failed_attempts|locked_until|unlock_user|verify_email' HEAD -- modules/core/aaa/lock.py modules/core/aaa/auth.py modules/core/methods/account.py controllers/default.py
+```
+
+![Figure B1-2: Regis1](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/regis_1.png)
+![Figure B1-2: Regis2](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/regis_2.png)
+![Figure B1-2: Regis3](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/regis_3.png)
+![Figure B1-2: Regis4](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/regis_4.png)
+![Figure B1-2: Regis5](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/regis_5.png)
+![Figure B1-2: Regis6](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/regis_6.png)
+![Figure B1-2: Regis7](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/regis_7.png)
+![Figure B1-2: Regis8](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/regis_8.png)
+
+```sh
 git grep -n -E 'max_login_attempts|max_failed_logins|failed_login_lock_timeout|mailer|settings\.mail|get_mail_server|get_mail_sender' HEAD -- models/00_settings.py modules/s3cfg.py modules/templates/000_config.py
 ```
 
-![Tool 2 Output](docs/impact-analysis/<your matric number>/[VERIFY-tool2-screenshot.png])
-*Figure B2-2: `git grep` matches for lock/verification state and auth mail/threshold configuration; capture the two command outputs above.*
+![Figure B1-3: Max1](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/max_1.png)
 
 * **Finding:** `lock.py` defines `LOCKED = "failed"` and reads/writes `registration_key`, `failed_attempts`, and `locked_until`; `AuthS3` checks the lock during login and also uses `registration_key` for registration verification. The admin enable method accepts `"failed"` and clears lock counters. Mail is attached to auth in `models/00_settings.py`; threshold and mail options are obtained through `modules/s3cfg.py`. The config template shows `max_login_attempts` at line 86, while the getter reads `max_failed_logins` at `modules/s3cfg.py:587`, a naming discrepancy worth checking rather than assuming either key. `git grep` searches only the named tracked files at `HEAD`, and string matches can include non-call references.
 
@@ -93,8 +106,15 @@ git grep -n -E 'max_login_attempts|max_failed_logins|failed_login_lock_timeout|m
 
 ```sh
 git log -12 --format='COMMIT %h %ad %s' --date=short --name-only HEAD -- modules/core/aaa/lock.py modules/core/aaa/auth.py
+```
+
+![Figure B1-3: Log1](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/log_1.png)
+
+```sh
 git show --format='COMMIT %h %ad %s' --date=short --stat --no-renames 5bbcfc5f3 4efe6b235
 ```
+
+![Figure B1-4: Show1](https://github.com/kimimhdzr/eden/blob/assignment_hakimimahadzir/docs/impact-analysis/22001717/show_1.png)
 
 * **Finding:** In the current `HEAD` history, commit `5bbcfc5f3` (“Replace locked-flag by "failed" registration key, allow re-enabling of failed accounts from Admin-UI”) changes both `modules/core/aaa/auth.py` and `modules/core/aaa/lock.py`, as well as `modules/core/methods/account.py`. Commit `4efe6b235` (“AUTH: move account locking functionality into mixin class...”) changes both auth/lock files, and also `modules/s3cfg.py` and `modules/templates/000_config.py`. These are concrete historical co-changes, not proof that every listed file must change for this CR; commit scope can add unrelated work.
 
