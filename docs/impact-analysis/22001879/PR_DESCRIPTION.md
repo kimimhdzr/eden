@@ -53,22 +53,22 @@ In **ISO/IEC 14764**, impact analysis belongs to the **Problem and Modification 
 
 ### A3. Define the impact sets
 
-To keep set arithmetic unambiguous while separating direct targets from ripple candidates, define the total **Estimated Impact Set** as $\text{EIS} = \text{SIS} \cup \text{CIS}$. Using $\text{EIS}$ as the pre-change prediction baseline gives consistent definitions for false positives ($\text{FPIS} = \text{EIS} - \text{AIS}$) and discovered impacts ($\text{DIS} = \text{AIS} - \text{EIS}$).
+Under the lecture impact-set definitions, the **Candidate Impact Set (CIS)** is the entire estimated impact set and already includes the Starting Impact Set ($\text{SIS} \subseteq \text{CIS}$). Using $\text{CIS}$ directly as the pre-change estimate gives consistent set definitions for false positives ($\text{FPIS} = \text{CIS} - \text{AIS}$) and discovered impacts ($\text{DIS} = \text{AIS} - \text{CIS}$).
 
-* **Starting Impact Set (SIS):** The initial set of components identified directly from the change request as requiring modification, or acting as the direct data anchor, before tracing outward dependencies.
-  * *CR #7 summary:* The SIS comprises 4 starting items: 3 core authentication and user-controller code components plus the `auth_user.registration_key` database column as the shared data anchor. See **B1** for the exact symbols, file paths, and line ranges.
+* **Starting Impact Set (SIS):** Initial components identified directly from the change request as requiring direct change, or serving as the direct data anchor; forms the starting subset of the CIS ($\text{SIS} \subseteq \text{CIS}$).
+  * *For CR #7:* 4 starting items — 3 authentication and routing code components plus the `auth_user.registration_key` database column as the shared data anchor; see **B1** for exact locations.
 
-* **Candidate Impact Set (CIS):** The estimated set of additional components potentially affected by changing the SIS, assembled by tracing call, data, inheritance, configuration, and co-change dependencies before editing code.
-  * *CR #7 summary:* The CIS contains 15 candidate components across Ripple Levels 1–3 spanning core authentication helpers, account disabling and locking mixins, the base web2py auth class, deployment settings, confirmation form views, admin user management, and deployment templates. Only 1 candidate requires modification while 14 require regression testing only; see **B3** for the complete ripple breakdown.
+* **Candidate Impact Set (CIS):** The complete estimated impact set assembled before editing code — combining the starting set (SIS) with all downstream and coupled candidates found by dependency analysis.
+  * *For CR #7:* 19 total estimated items — the 4 starting items at Level 0 plus 15 ripple-level candidates across Ripple Levels 1–3 spanning authentication helpers, account controls, settings, views, admin user management, and deployment templates; see **B1** and **B3** for the full tables and ripple graph.
 
-* **Actual Impact Set (AIS):** The real set of components actually modified or genuinely impacted once implementation and testing are completed.
-  * *CR #7 summary:* Ground-truth fix commit `1b8433842` modifies 3 code and view files across core authentication, the default user controller, and the email-verification view, alongside a routine `VERSION` release metadata bump. See **B4** for the full commit validation.
+* **Actual Impact Set (AIS):** The real set of components actually modified, or genuinely impacted, once implementation and verification finish.
+  * *For CR #7:* The 3 code and view files modified in fix commit `1b8433842` across core authentication, user-controller routing, and an email-verification view, plus a routine `VERSION` metadata bump; see **B4**.
 
-* **False Positive Impact Set ($\text{FPIS} = \text{EIS} - \text{AIS}$):** Components predicted in the Estimated Impact Set that turn out to be unaffected and require no modification during implementation.
-  * *CR #7 summary:* Three CIS candidates are predicted false positives: password-reset handlers, account-unlock logic, and custom regional template verification overrides. They share the `registration_key` column or method name with the changed flow, but inspection confirms they need no changes; see **B4** for the detailed rationale.
+* **False Positive Impact Set ($\text{FPIS} = \text{CIS} - \text{AIS}$):** Components included in the CIS estimate that turn out unaffected and require no modification.
+  * *For CR #7:* Includes the 3 likely false-positive candidates — password reset, account unlock, and template-specific verification overrides — along with the remaining untouched retest-only candidates; see **B4**.
 
-* **Discovered Impact Set ($\text{DIS} = \text{AIS} - \text{EIS}$):** Components that turn out to be genuinely affected during implementation or testing even though initial dependency tracing missed them.
-  * *CR #7 summary:* In actual fix commit `1b8433842`, **Actual DIS** is **`0` missed Python/code files**. All 3 modified code and view files were captured in $\text{EIS} = \text{SIS} \cup \text{CIS}$, leaving only the routine `VERSION` metadata bump outside $\text{EIS}$. Separately, **4 potential / dynamic DIS risks** remain invisible to static Python tracing: runtime resource-customisation hooks (`customise_resource("auth_user")`), dynamic template view overrides, internationalisation translation catalogs, and missing authentication unit tests (detailed in **B4**).
+* **Discovered Impact Set ($\text{DIS} = \text{AIS} - \text{CIS}$):** Components genuinely impacted during implementation or testing that were missed by initial dependency tracing.
+  * *For CR #7:* In commit `1b8433842`, the **Actual DIS** is **`0` missed Python/code files** because all 3 modified code and view files were inside the CIS, leaving only routine `VERSION` outside the CIS. However, **4 potential / dynamic DIS risks** remain invisible to static analysis: runtime resource-customisation hooks, dynamic template view overrides, internationalisation catalogs, and missing unit tests; see **B4**.
 
 ---
 
@@ -106,20 +106,23 @@ Four direct starting items are introduced below as `SIS-1`–`SIS-4` on the pre-
 
 ### B2. Dependency analysis with tools
 
-Three complementary techniques were run against pre-fix commit `1b8433842~1` (`4efe6b235`) to trace outward from `SIS-1`–`SIS-4`:
+Three deterministic repository analysis tools were run against pre-fix commit `1b8433842~1` (`4efe6b235`) to trace outward from `SIS-1`–`SIS-4`, alongside a **declared AI coding assistant** used as a supplementary aid:
 
-1. A **Python `ast` static analyzer** extracting class inheritance, module imports, and multi-hop call graphs.
+1. A **Python `ast` static analyzer** (`docs/impact-analysis/22001879/run_ast_analysis.py`) extracting class inheritance, module imports, and multi-hop call graphs.
 2. **`git grep` static data-dependency tracing** locating all reads and writes of `registration_key` and `verify_email`.
 3. **`git log` and `git blame` version-history analysis** measuring co-change coupling and code provenance.
+4. A **declared AI coding assistant** used to author the AST script, format the verified terminal outputs and ripple graph, and suggest indirect template and dynamic web2py dependencies for manual code verification.
 
 #### Tool 1 (Static Analysis Tool): Python `ast` Call-Graph, Inheritance & Import Analyzer
 
 **Command run on `1b8433842~1`:**
 ```bash
-python3 /tmp/run_ast_analysis.py /tmp/eden-cr7-prefix
+python3 docs/impact-analysis/22001879/run_ast_analysis.py
 ```
 
 ![Tool 1: Python AST Static Analyzer output on pre-fix commit 1b8433842~1](https://raw.githubusercontent.com/kimimhdzr/eden/assignment_22001879/docs/impact-analysis/22001879/b2_tool1_static_ast_callgraph.png)
+
+> **Visual & Reproducibility Note:** The three B2 terminal visuals (`b2_tool1`–`b2_tool3`) and the B3 diagram (`b3_cis_ripple_graph.png`) were programmatically formatted from the real command outputs collected on `1b8433842~1` (not raw desktop screenshots). Running `python3 docs/impact-analysis/22001879/run_ast_analysis.py` from the repository root reproduces Tool 1's output directly.
 
 **What the output shows:**
 1. **Inheritance and module imports (`modules/core/aaa/auth.py`):** Pre-fix `class AuthS3(AccountLockingMixin, Auth)` spans `L58–5628` and defines 76 methods. The AST analyzer proves it inherits from web2py's `gluon.tools.Auth` (`L43`) and imports three sibling AAA modules across `L53–55`: `.lock.AccountLockingMixin` (`L53`), `.permissions.S3Permission` (`L54`), and `.consent.ConsentTracking` (`L55`).
@@ -178,9 +181,18 @@ git blame --date=short --abbrev=6 -L 1721,1756 1b8433842~1 -- modules/core/aaa/a
 
 ---
 
+#### Tool 4 (AI Coding Assistant — Declared Supplementary Tool, Code-Verified)
+
+1. **Scope of AI assistance:** Used alongside Tools 1–3 to (a) author the reproducible Python `ast` script (`docs/impact-analysis/22001879/run_ast_analysis.py`), (b) programmatically format the verified `1b8433842~1` tool outputs (`b2_tool1`–`b2_tool3`) and render `b3_cis_ripple_graph.png`, and (c) suggest indirect template and dynamic web2py dependencies to check.
+2. **Prompt used:**
+   > *"Analyse CR #7 (sahana/eden Issue #14) against pre-fix commit `1b8433842~1` in this repository. Trace the SIS in `modules/core/aaa/auth.py` and `controllers/default.py`, run Python AST call-graph analysis, `git grep` on `registration_key` and `verify_email`, and `git log`/`git blame` co-change history, then help organize the CIS across ripple levels and identify potential FPIS and DIS items."*
+3. **Verification against the code:** Every AI-suggested file path, line number, match count, and code excerpt was manually verified against pre-fix commit `1b8433842~1` (`4efe6b235`) and ground-truth commit `1b8433842` (referenced in **B4** only). All AI-suggested items are explicitly marked **`[AI-suggested, verified]`** in the **B3** CIS table and **`[AI-suggested, verified against 1b8433842~1]`** in **B4** (the 4 potential / dynamic DIS risks).
+
+---
+
 ### B3. Build the CIS with ripple levels
 
-Combining Tools 1–3 yields **15 candidate components** — introduced below as `C1`–`C15` — radiating from `SIS-1`–`SIS-4` across Ripple Levels 1–3. Across the three levels, **8** sit at Level 1, **6** at Level 2, and **1** at Level 3, totaling **1 `modify`** and **14 `retest only`**:
+Under the lecture definition ($\text{SIS} \subseteq \text{CIS}$), the complete **CIS contains 19 estimated components**: the **4 starting items (`SIS-1`–`SIS-4`, Level 0 from B1)** plus the **15 ripple-level candidates (`C1`–`C15`, Ripple Levels 1–3)** surfaced via Tools 1–4 and tabulated below (**8** at Level 1, **6** at Level 2, and **1** at Level 3; totaling **1 `modify`** and **14 `retest only`**):
 
 | Component | Dependency Type | Ripple Level | How Found | Action |
 | :--- | :--- | :---: | :--- | :--- |
@@ -196,15 +208,15 @@ Combining Tools 1–3 yields **15 candidate components** — introduced below as
 | **C10:** `modules/core/aaa/auth.py` :: `s3_approver()`, `s3_link_user()`, `s3_approve_user_message()` (`L3569`, `L2879`, `L2582`) | `call` | 2 | Tool 1 AST call graph (`C1` `s3_verify_user:L2649, L2672, L2713`) | retest only |
 | **C11:** `modules/core/aaa/auth.py` :: `s3_set_roles()` (`L3966`) & `modules/core/aaa/lock.py` :: `AccountLockingMixin.unlock_user()` (`L122`) *(FPIS?)* | `call`, `inheritance` | 2 | Tool 1 AST call graph (`C2` `login_user:L1177, L1183`) & Mixin (`L53`, `L58`), Tool 2 (`auth.py:L3994`), & Tool 3 (`lock.py` 1/38 with `auth.py`) | retest only |
 | **C12:** `controllers/admin.py` :: `user()` (`L148–304`, 16 `registration_key` queries) | `data`, `co-change` | 2 | Tool 2 `git grep registration_key` (16 matches, `L148–302`). Tool 3 co-change: 6/38 (15.8%) with `auth.py`; 9/25 (36.0%) with `default.py` | retest only |
-| **C13:** `modules/templates/default/config.py` (`L40`) & `modules/templates/{BETRA,GIMS,MRCMS,RLP,RLPPTM}/maintenance.py` (unverified purge queries) | `configuration`, `data` | 2 | Tool 2 `git grep registration_key` across 5 template `maintenance.py` purge filters & config inspection (`default/config.py:L40`) | retest only |
-| **C14:** `modules/templates/RLP/controllers.py` :: `verify_email` (`L1144`) & `modules/templates/RLPPTM/controllers.py` :: `verify_email` (`L1554`) *(FPIS?)* | `configuration`, `co-change` | 2 | Tool 2: 11 `verify_email` matches each; `registration_key` 4 & 14. Tool 3: `RLPPTM/controllers.py` 2/38 (5.3%) & 5/25 (20.0%) | retest only |
+| **C13:** `modules/templates/default/config.py` (`L40`) & `modules/templates/{BETRA,GIMS,MRCMS,RLP,RLPPTM}/maintenance.py` (unverified purge queries) | `configuration`, `data` | 2 | Tool 2 `git grep registration_key` across 5 template `maintenance.py` purge filters & config inspection (`default/config.py:L40`); **`[AI-suggested, verified]`** | retest only |
+| **C14:** `modules/templates/RLP/controllers.py` :: `verify_email` (`L1144`) & `modules/templates/RLPPTM/controllers.py` :: `verify_email` (`L1554`) *(FPIS?)* | `configuration`, `co-change` | 2 | Tool 2: 11 `verify_email` matches each; `registration_key` 4 & 14. Tool 3: `RLPPTM/controllers.py` 2/38 (5.3%) & 5/25 (20.0%); **`[AI-suggested, verified]`** | retest only |
 | **C15:** `modules/core/aaa/auth.py` :: `s3_send_welcome_email()` (`L3634`) & `s3_auth_user_register_onaccept()` (`L2482`) | `call` | 3 | Tool 1 AST call graph (`C9` `s3_approve_user:L2876, L2850`) | retest only |
 
 > **Level-2 classification note for `C9` (`AuthS3.s3_approve_user()`):** Along the CR #7 email-verification path, `s3_approve_user()` sits strictly at **Ripple Level 2** via `verify_email:L1746 -> s3_verify_user:L2673 -> s3_approve_user`. Tool 1 also reports a static call from `register:L1585`, but that branch executes only when the very first admin user registers (`len(users) == 1`) and bypasses email verification altogether.
 
 ![B3 Ripple-Effect Call and Dependency Graph for CR #7](https://raw.githubusercontent.com/kimimhdzr/eden/assignment_22001879/docs/impact-analysis/22001879/b3_cis_ripple_graph.png)
 
-*Figure B3: Ripple-effect dependency graph across four swimlanes — **SIS (Level 0)**, **Ripple Level 1** (8 CIS components: 1 `MODIFY`, 7 `RETEST`), **Ripple Level 2** (6 CIS components: all `RETEST`), and **Ripple Level 3 + Possible DIS** (1 CIS component + 4 unresolved dynamic/hidden items). Edge colors distinguish dependency types: blue for call, dashed green for data, dashed purple for inheritance or mixin, and dash-dot brown for config, view, or co-change. The **bold red path** traces the exploit chain walked by hand in B4 (`SIS-3 -> SIS-1 -> C1 -> C9 -> C15`), and orange `FPIS?` badges mark the three candidate components evaluated as likely false positives in B4.*
+*Figure B3: Ripple-effect dependency graph of the 19-component CIS across four swimlanes — **SIS (Level 0, 4 starting items)**, **Ripple Level 1** (8 ripple candidates: 1 `MODIFY`, 7 `RETEST`), **Ripple Level 2** (6 ripple candidates: all `RETEST`), and **Ripple Level 3 + Possible DIS** (1 ripple candidate + 4 unresolved dynamic/hidden items). Edge colors distinguish dependency types: blue for call, dashed green for data, dashed purple for inheritance or mixin, and dash-dot brown for config, view, or co-change. The **bold red path** traces the exploit chain walked by hand in B4 (`SIS-3 -> SIS-1 -> C1 -> C9 -> C15`), and orange `FPIS?` badges mark the three candidate components evaluated as likely false positives in B4.*
 
 ---
 
@@ -270,7 +282,7 @@ Tracing the concrete exploit request `GET /eden/default/user/verify_email/disabl
 
 #### 3. Likely Missing Items (Possible DIS)
 
-Distinct from the **Actual DIS** verified against commit `1b8433842` in Subsection 4 (`0` missed Python/code files), static AST and grep tracing cannot fully resolve **4 potential / dynamic DIS risks** in Eden:
+Distinct from the **Actual DIS** verified against commit `1b8433842` in Subsection 4 (`0` missed Python/code files), static AST and grep tracing cannot fully resolve **4 potential / dynamic DIS risks** in Eden — all 4 items below are **`[AI-suggested, verified against 1b8433842~1]`**:
 
 1. **Runtime resource customization hook (`modules/core/aaa/auth.py:L1730`):** `current.deployment_settings.customise_resource("auth_user")` dynamically loads template-registered callbacks by string name (`"auth_user"`). Static AST call-graph tools cannot see any template callback that expects `verify_email()` to complete on a single `GET` without a form post.
 2. **Dynamic web2py view resolution (`controllers/default.py:L1128`, `L1137–1143`):** `user()` assigns `response.view = "default/user.html"` as a string at `L1128`, then probes `modules/templates/<template>/views/user.html` at runtime via `os.path.exists()` across `L1137–1143`. Any template overriding `views/user.html` without a fallback `{{else:}} {{=form}}` block can break rendering of the new activation-code form.
@@ -281,16 +293,16 @@ Distinct from the **Actual DIS** verified against commit `1b8433842` in Subsecti
 
 #### 4. Post-Analysis Validation Against Ground-Truth Fix Commit `1b8433842` (AIS)
 
-Comparing the pre-change estimate ($\text{EIS} = \text{SIS} \cup \text{CIS}$) against the actual merged fix commit `1b8433842` (`4 files changed, 131 insertions(+), 41 deletions(-)`):
+Comparing the pre-change **CIS** ($\text{SIS} \subseteq \text{CIS}$, 19 estimated components) against the actual merged fix commit `1b8433842` (`4 files changed, 131 insertions(+), 41 deletions(-)`):
 
-| File in Ground-Truth Commit `1b8433842` (AIS) | Diff | In Pre-Change Estimate? | Evaluation |
+| File in Ground-Truth Commit `1b8433842` (AIS) | Diff | In Pre-Change CIS? | Evaluation |
 | :--- | :---: | :---: | :--- |
 | `modules/core/aaa/auth.py` | `+118 / -30` (`148` lines) | **Yes (`SIS-1`, `SIS-2`)** | **True Positive** — modified `messages.verify_email`, `register()`, `verify_email()`, and added static `keyhash(key, code)` using `CRYPT(key=key, digest_alg="sha512", salt=None)`. |
 | `controllers/default.py` | `+5 / -10` (`15` lines) | **Yes (`SIS-3`)** | **True Positive** — removed the `L1017–1025` raw-key pre-lookup and added `elif arg == "verify_email":` calling `auth.verify_email()`. |
 | `views/auth/verify_email.html` | `+7 / -0` (new file) | **Yes (`C8`, Level 1)** | **True Positive (with hygiene note)** — `C8` flagged the view layer as `modify`. However, `controllers/default.py:L1128` still sets `response.view = "default/user.html"`, leaving `views/auth/verify_email.html` with **0 references** in `git grep` across `1b8433842`. |
-| `VERSION` | `+1 / -1` (`2` lines) | Outside $\text{EIS}$ (release noise) | Standard Eden version bump present in 30/38 `auth.py` commits; not a code component. |
+| `VERSION` | `+1 / -1` (`2` lines) | Outside $\text{CIS}$ (release noise) | Standard Eden version bump present in 30/38 `auth.py` commits; not a code component. |
 
-**Accuracy Summary:** **100% (3/3)** of actual modified code and view files in commit `1b8433842` were captured inside $\text{EIS} = \text{SIS} \cup \text{CIS}$ (`SIS-1`–`SIS-3` plus Level-1 `C8`). **Actual DIS** ($\text{AIS} - \text{EIS}$) is **`0` missed Python/code files** — only the routine `VERSION` metadata bump sits outside $\text{EIS}$ — which is distinct from the **4 potential / dynamic DIS risks** documented in Subsection 3. In addition, **no database migration** was needed (confirming `SIS-4`), and **all 3 predicted FPIS items (`C6`, `C11`, `C14`)** were untouched in the real fix.
+**Accuracy Summary:** **100% (3/3)** of actual modified code and view files in commit `1b8433842` were captured inside the **CIS** (`SIS-1`–`SIS-3` at Level 0 plus `C8` at Level 1). **Actual DIS** ($\text{AIS} - \text{CIS}$) is **`0` missed Python/code files** — only the routine `VERSION` metadata bump sits outside the CIS — which is distinct from the **4 potential / dynamic DIS risks** documented in Subsection 3. In addition, **no database migration** was needed (confirming `SIS-4`), and **all 3 likely FPIS items (`C6`, `C11`, `C14`)** along with the remaining untouched retest-only CIS candidates required no modification in the real fix.
 
 ---
 
@@ -299,7 +311,7 @@ Comparing the pre-change estimate ($\text{EIS} = \text{SIS} \cup \text{CIS}$) ag
 #### Effort Estimate
 
 * **Components to modify:** **4 components across 3 files** require direct code or view edits — in `modules/core/aaa/auth.py`, `SIS-1` for `AuthS3.verify_email()` + `keyhash()` and `SIS-2` for `AuthS3.register()` + `__init__()`; in `controllers/default.py`, `SIS-3` for `user()`; and in the view layer, Level-1 `C8` for `views/auth/verify_email.html` and `views/default/user.html`. Alongside these edits, `SIS-4` (`auth_user.registration_key`) changes only its stored value format and requires no schema migration because `length=512` already fits SHA-512 output.
-* **Components to retest only:** **14 CIS components** require regression testing — 7 at Ripple Level 1, 6 at Ripple Level 2, and 1 at Ripple Level 3. Deprioritizing the 3 likely FPIS items (`C6`, `C11`, `C14`) narrows this set to **11 priority regression targets**.
+* **Components to retest only:** **14 ripple-level CIS components** require regression testing — 7 at Ripple Level 1, 6 at Ripple Level 2, and 1 at Ripple Level 3. Deprioritizing the 3 likely FPIS items (`C6`, `C11`, `C14`) narrows this set to **11 priority regression targets**.
 * **Estimated effort:** **~1–2 developer-days** in total. Implementation takes ~0.5 day because `RLP` and `RLPPTM` already provide a proven `keyhash(key, code)` reference inside the repository. The remaining ~0.5–1.5 days cover end-to-end manual verification across templates and writing new unit tests for `register()` and `verify_email()` in `modules/unit_tests/core/aaa/auth.py`.
 
 #### Risk Rating: `Medium`
@@ -314,3 +326,4 @@ Comparing the pre-change estimate ($\text{EIS} = \text{SIS} \cup \text{CIS}$) ag
 | **Tool 1: Python `ast` Static Call-Graph & Inheritance Analyzer** | Deterministically extracted exact line-level `self.*` call chains across 3 ripple depths (`verify_email` → `s3_verify_user` → `s3_approve_user` → `s3_send_welcome_email`). It also proved `AuthS3`'s exact inheritance from `AccountLockingMixin` and `gluon.tools.Auth`. | Blind to web2py runtime globals and string-based dispatch. With `0` imports of `auth.py`, it missed the `controllers/default.py:L1121` → `AuthS3.verify_email()` link through `form = auth()`, dynamic `customise_resource("auth_user")` hooks, and template views. |
 | **Tool 2: `git grep` Static Data-Dependency Search** | Exposed every cross-module reader and writer of `auth_user.registration_key` (97 matches across 24 files). This pinpointed both the root-cause writer (`account.py:L92`) and the in-repo `keyhash()` pattern already working in `RLP` and `RLPPTM`. | Purely lexical with no control-flow or semantic filtering. It surfaced false-positive candidates — `C6` (`reset_password`) and `C14` (`RLP`/`RLPPTM`) — that share an identifier name without being impacted by the change. |
 | **Tool 3: `git log` Co-Change & `git blame` Provenance Analysis** | Uncovered non-obvious configuration, view, and admin coupling (`s3cfg.py`, `controllers/admin.py`, `00_settings.py`, `views/*`) invisible to call graphs. Complementarily, `git blame` revealed the 2012–2016 provenance behind the unfixed vulnerability. | High co-change noise from routine release bumps (`VERSION`, `languages/de.py`) and large bulk commits. History also breaks across file renames (`modules/s3/s3aaa.py` → `modules/core/aaa/auth.py` in Nov 2021) unless tracked explicitly. |
+| **Tool 4: AI Coding Assistant** *(declared supplementary aid)* | Rapidly cross-referenced indirect template files (`C13`, `C14`) and dynamic web2py hooks (`customise_resource("auth_user")`, runtime `views/user.html` resolution, and template `maintenance.py` scripts) that single-pass static scripts miss. | Can suggest false positives or hallucinate dependency links if left unchecked, requiring strict line-by-line verification against `1b8433842~1`. Programmatically formatted outputs and diagrams also do not substitute for raw local screenshots without explicit disclosure. |
