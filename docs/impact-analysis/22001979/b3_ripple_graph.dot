@@ -1,0 +1,121 @@
+// CR4 ripple graph (B3) - render with:
+//   dot -Tpng -Gdpi=150 b3_ripple_graph.dot -o docs/impact-analysis/22001979/b3_ripple_graph.png
+// pdf.py = modules/core/formats/pdf.py ; line numbers are at commit ec054e39b (branch assignment_QamarulAnuar)
+
+digraph ripple {
+  graph [rankdir=LR, newrank=true, fontname="Helvetica", fontsize=22, labelloc=t, pad=0.4,
+         nodesep=0.28, ranksep=0.85,
+         label=<<B>CR4 ripple effect: shelter journal PDF export crashes with LayoutError (sahana/eden #56)</B><BR/><FONT POINT-SIZE="14">Arrow A → B means B depends on A, so a change in A may affect B. The edge label is the dependency type. pdf.py = modules/core/formats/pdf.py</FONT><BR/> >];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=12, penwidth=1.3, margin="0.15,0.07"];
+  edge  [fontname="Helvetica", fontsize=11, color="#444444", fontcolor="#222222", penwidth=1.1];
+
+  // ---------------- SIS ----------------
+  subgraph cluster_sis {
+    label=<<B>SIS (modify)</B>>; fontsize=16; style="rounded,filled"; fillcolor="#FDEDEC"; color="#C0392B";
+    node [fillcolor="#F5B7B1", color="#C0392B"];
+    S1 [label="S1  cr_shelter_note table config\nCRShelterNoteModel.model()\nMRCMS/models/cr.py:158\nadd pdf_format=\"list\" + pdf_fields"];
+    S2 [label="S2  PDFTable.calc()\npdf.py:1251\ntrial layout at l.1279 raises LayoutError"];
+    S3 [label="S3  PDFTable.split()\npdf.py:1490\nrow paging l.1536-1551 never breaks a row"];
+  }
+
+  // ---------------- Level 1 ----------------
+  subgraph cluster_l1 {
+    label=<<B>Level 1</B> (depends directly on SIS)>; fontsize=16; style="rounded,filled"; fillcolor="#FEF5E7"; color="#CA6F1E";
+    node [fillcolor="#FAD7A0", color="#CA6F1E"];
+    grf    [label="PDFWriter.get_resource_flowable()\npdf.py:397\nreads pdf_format at l.431"];
+    plist  [label="PDFList.build() / formatted()\npdf.py:734\nnew layout for the journal"];
+    pbuild [label="PDFTable.build()\npdf.py:1152\ncalls calc() at l.1179"];
+    pres   [label="PDFTable.presentation()\npdf.py:1394\nuses parts + row heights"];
+    prep   [label="shelter_note prep branch\nMRCMS/customise/cr.py:530\nconfigures the same table"];
+    xls    [label="XLS writer\ncore/formats/xls.py\n(likely false positive)", style="rounded,filled,dashed"];
+    drk    [label="DRKCM/config.py\n(likely false positive)", style="rounded,filled,dashed"];
+    sel    [label="BasicCRUD.select()\ncore/methods/crud.py:1414\nJournal PDF button; reads pdf_fields l.1420"];
+  }
+
+  // ---------------- Level 2 ----------------
+  subgraph cluster_l2 {
+    label=<<B>Level 2</B>>; fontsize=16; style="rounded,filled"; fillcolor="#FEF9E7"; color="#B7950B";
+    node [fillcolor="#F9E79F", color="#B7950B"];
+    enc [label="PDFWriter.encode()\npdf.py:169\ncalls l.318, builds PDF l.329"];
+    edt [label="EdenDocTemplate.build()\npdf.py:582\nReportLab build at l.640"];
+    lst [label="Other list-format exports\nMRCMS dvr.py:260, :751\nDRKCM dvr.py:276, :2185\n(likely false positive)", style="rounded,filled,dashed"];
+  }
+
+  // ---------------- Level 3 ----------------
+  subgraph cluster_l3 {
+    label=<<B>Level 3</B>>; fontsize=16; style="rounded,filled"; fillcolor="#EAFAF1"; color="#1E8449";
+    node [fillcolor="#ABEBC6", color="#1E8449"];
+    dexp [label="DataExporter.pdf()\ncore/resource/exporter.py:215"];
+  }
+
+  // ---------------- Level 4 ----------------
+  subgraph cluster_l4 {
+    label=<<B>Level 4</B>>; fontsize=16; style="rounded,filled"; fillcolor="#EBF5FB"; color="#2471A3";
+    node [fillcolor="#AED6F1", color="#2471A3"];
+    rd  [label="BasicCRUD.read()\ncore/methods/crud.py:807"];
+    grp [label="S3GroupedItemsTable.pdf()\ncore/methods/grouped.py:649"];
+    ftp [label="S3SyncAdapter._get_data()\ncore/sync/adapters/ftp.py:290"];
+    frm [label="Module PDF forms with item tables\ninv_send_form / inv_recv_form /\ninv_recv_donation_cert (s3db/inv.py)\nreq_form (s3db/req.py:1727)"];
+  }
+
+  // ---------------- Possible DIS ----------------
+  subgraph cluster_dis {
+    label=<<B>Possible DIS</B> (not found by grep / pyan / git log)>; fontsize=16; style="rounded,dotted"; color="#7F8C8D";
+    node [fillcolor="#F2F3F4", color="#7F8C8D", style="rounded,filled,dotted"];
+    rep  [label="s3_text_represent()\ncore/tools/represent.py:1637\nnote becomes a full-text DIV in PDFs"];
+    comp [label="String wiring of the Journal tab\nadd_components(cr_shelter_note=...)\nMRCMS/customise/cr.py:378, rheaders.py:398"];
+    fmt  [label="Export format switch\nrepresentation == \"pdf\" (crud.py:1414)\nui.export_formats (MRCMS/helpers.py:597)"];
+    rl   [label="ReportLab library\nreportlab>=3.6.8\noptional_requirements.txt:10"];
+  }
+
+  // ---------------- Legend ----------------
+  legend [shape=plaintext, style="", fontsize=12, label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="6">
+      <TR><TD COLSPAN="2"><B>Legend</B></TD></TR>
+      <TR><TD BGCOLOR="#F5B7B1">red</TD><TD ALIGN="LEFT">SIS: will be modified</TD></TR>
+      <TR><TD BGCOLOR="#FAD7A0">orange</TD><TD ALIGN="LEFT">Level 1 (retest only)</TD></TR>
+      <TR><TD BGCOLOR="#F9E79F">yellow</TD><TD ALIGN="LEFT">Level 2 (retest only)</TD></TR>
+      <TR><TD BGCOLOR="#ABEBC6">green</TD><TD ALIGN="LEFT">Level 3 (retest only)</TD></TR>
+      <TR><TD BGCOLOR="#AED6F1">blue</TD><TD ALIGN="LEFT">Level 4 (retest only)</TD></TR>
+      <TR><TD>dashed box</TD><TD ALIGN="LEFT">likely false positive (FPIS)</TD></TR>
+      <TR><TD>dotted box</TD><TD ALIGN="LEFT">possible DIS, outside the CIS</TD></TR>
+      <TR><TD>edge label</TD><TD ALIGN="LEFT">call, data, config, co-change, library</TD></TR>
+    </TABLE>>];
+
+  // ---------------- Edges: SIS -> Level 1 ----------------
+  S3 -> S2     [label="call (l.1391)"];
+  S1 -> grf    [label="config"];
+  S1 -> plist  [label="data"];
+  S1 -> prep   [label="config"];
+  S1 -> sel    [label="config (pdf_fields)"];
+  S2 -> pbuild [label="call"];
+  S2 -> pres   [label="data"];
+  S3 -> pres   [label="data"];
+  S2 -> xls    [label="co-change", style=dashed];
+  S2 -> drk    [label="co-change", style=dashed];
+
+  // ---------------- Level 1 -> Level 2 ----------------
+  pbuild -> grf [label="call (l.440-447)"];
+  grf   -> enc  [label="call"];
+  pres  -> edt  [label="data"];
+  grf   -> lst  [label="config", style=dashed];
+  plist -> lst  [label="call", style=dashed];
+  edt   -> enc  [label="call"];
+
+  // ---------------- Level 2 -> 3 -> 4 ----------------
+  enc  -> dexp [label="call"];
+  dexp -> sel  [label="call", constraint=false];
+  dexp -> rd   [label="call"];
+  dexp -> grp  [label="call"];
+  dexp -> ftp  [label="call"];
+  dexp -> frm  [label="call"];
+
+  // ---------------- Possible DIS (dotted) ----------------
+  S1  -> rep  [label="data (note.represent)", style=dotted];
+  S1  -> comp [label="config (strings)", style=dotted];
+  sel -> fmt  [label="config", style=dotted];
+  S2  -> rl   [label="library", style=dotted];
+
+  // keep the legend out of the way
+  frm -> legend [style=invis];
+}
