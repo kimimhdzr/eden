@@ -161,7 +161,10 @@ Ripple level 0 is the SIS itself (B1). Level 1 depends directly on a SIS item, a
 | C13 | `XMLImporter` (`modules/core/resource/importer.py:55`) | Data: receives the XML produced by `gauge.xsl` from C6 and resolves the new river reference. Depending on how S6 is written, an unknown river name may create a new `water_river` record. | 2 | Following the import chain from C6 | Retest |
 | C14 | `DataExporter` (`modules/core/resource/exporter.py:33`) and `S3XML` (`modules/core/formats/xml.py:48`) | Data: REST exports of `water_gauge` (XML, JSON, CSV, XLS) now include `river_id` | 2 | Following the REST path from C1 and C2 | Retest |
 
-**Totals:** 7 SIS items plus 14 candidates. **5 items to modify** (4 source files, plus the database table and its migration file, both automatic) and **14 to retest**.
+**Totals:** 7 SIS items (S1–S7) plus 14 candidates (C1–C14).
+
+- **6 items to modify:** 4 source files (`water.py` for S1–S3, `controllers/water.py` for S5, `gauge.xsl` for S6, `gauge.csv` for S7), plus 2 automatic database updates (the `water_gauge` table, S4, and its migration file, C7).
+- **13 candidates marked Retest** (C1–C6 and C8–C14). B4 shows that 2 of them, C9 and C10, are likely false positives, which leaves **11 to retest** (B5).
 
 ### Ripple graph
 
@@ -217,8 +220,8 @@ A second, smaller candidate is the **translation files** (`languages/*.py`). The
 
 | | Count | Items |
 |---|---|---|
-| **Components to modify** | **4 source files**, plus 2 automatic database updates | `modules/s3db/water.py` (S1–S3), `controllers/water.py` (S5), `static/formats/s3csv/water/gauge.xsl` (S6), `gauge.csv` (S7); the `water_gauge` table (S4) and its migration file (C7), both updated automatically by web2py |
-| **Components to retest** | **12** (14 candidates minus the 2 likely false positives, C9 and C10) | Gauge create/edit form and map popup (C1, C11, C12), model loading and the river page's Gauges tab (C2, C3), menus and the DIRECT template (C4, C5, C8), CSV import (C6, C13), REST exports (C14) |
+| **Components to modify** | **6**: 4 source files plus 2 automatic database updates | `modules/s3db/water.py` (S1–S3), `controllers/water.py` (S5), `static/formats/s3csv/water/gauge.xsl` (S6), `gauge.csv` (S7); the `water_gauge` table (S4) and its migration file (C7), both updated automatically by web2py |
+| **Components to retest** | **11**: the 13 candidates marked Retest in B3, minus the 2 likely false positives from B4 (C9 and C10) | Gauge create/edit form and map popup (C1, C11, C12), model loading and the river page's Gauges tab (C2, C3), menus and the DIRECT template (C4, C5, C8), CSV import (C6, C13), REST exports (C14) |
 | **Possible extra work (DIS)** | 0–2 | Translation entries for the new labels; a template customisation hook if one is ever added |
 
 I estimate about **30–50 lines of new or changed code** and **1–2 days** of work, including manual testing. The Water module has **no unit tests** (there is no `water` file in `modules/unit_tests/`), so a small test for the river-to-gauge link should be added as part of the change.
