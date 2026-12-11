@@ -10,8 +10,10 @@
 
 **CR:** When a person is registered into a shelter or housing unit that is already at or over capacity, Eden currently only shows *"Warning: this shelter/housing unit is full"* (`cr_warn_if_full()`, `modules/s3db/cr.py:2701`, called after saving at `cr.py:2101`) and saves the registration anyway. The system should instead **reject the registration with a validation error** when a new deployment setting `settings.cr.shelter_registration_block_if_full` is enabled. When the setting is off, the current warn-only behaviour stays. *(Self-written CR; no issue link.)*
 
-![Shelter capacity 1, population 2](<!-- drag a1-shelter-capacity.jpeg here -->)
-![Current behaviour: second person registered into a full shelter](<!-- drag a1-current-warning.png here -->)
+<img width="1763" height="1552" alt="a1-shelter-capacity" src="https://github.com/user-attachments/assets/8fff982a-ca2b-4141-a329-8a4a180a744a" />
+
+<img width="1886" height="907" alt="a1-current-warning" src="https://github.com/user-attachments/assets/d4303a0f-58d0-4569-b49f-765d6d75090e" />
+
 *Current behaviour (before the change), reproduced on the running system: "Test Shelter A" has a capacity of **1**. After "Admin User" was registered the shelter was full, but registering a second person, "Normal User", was still accepted. Eden shows **"Warning: this shelter is full"** together with **"Registration added"**, and the list now holds **2 people in a 1-person shelter**. The Basic Details tab confirms **Current Population 2, Capacity 1, Available Capacity 0**. Available capacity stays at 0 rather than −1 because `update_available_capacity()` clamps it with `max(capacity - population, 0)` (cr.py:2482), so the stored value cannot show that a shelter is overbooked. After the CR, with the setting enabled, the second registration would be rejected with a validation error.*
 
 **Classification: Perfective.** 
@@ -70,8 +72,9 @@ I used **three techniques**: (1) static analysis with the VS Code/Pylance call h
 
 ### Technique 1 – Static analysis: VS Code Call Hierarchy / Find All References
 
-![Call hierarchy of cr_warn_if_full](<!-- drag b2-callhierarchy-warn_if_full.png here -->)
-![Find All References of shelter_registration_onvalidation](<!-- drag b2-refs-onvalidation.png here -->)
+<img width="1070" height="587" alt="b2-callhierarchy-warn_if_full" src="https://github.com/user-attachments/assets/2bfb71b6-0f49-43a9-8333-5453a592ad48" />
+
+<img width="1136" height="897" alt="b2-refs-onvalidation" src="https://github.com/user-attachments/assets/60446014-b1a5-42ec-93de-2486b5b24da1" />
 
 - **Call Hierarchy on `cr_warn_if_full`** (cr.py:2701) shows exactly two incoming calls: `shelter_registration_onaccept` (cr.py:2101) and `shelter_allocation_onaccept` (cr.py:2195). These are CIS items C1 and C2.
 - **Find All References on `shelter_registration_onvalidation`** shows only one reference, `configure(onvalidation = self.shelter_registration_onvalidation)` at cr.py:1826. The tool finds **no callers**, because Eden calls the function *indirectly* through the table configuration. To find who reads that configuration I used `git grep`:
@@ -80,7 +83,7 @@ I used **three techniques**: (1) static analysis with the VS Code/Pylance call h
 git --no-pager grep -n -e cr_warn_if_full -e shelter_registration_onvalidation
 git --no-pager grep -n -e 'onvalidation = get_config' -e 'callback(onvalidation' -e 'callback(subonvalidation' -- modules/core/ui/forms.py modules/core/methods/crud.py modules/core/resource/importer.py
 ```
-![git grep onvalidation callers](<!-- drag b2-grep-callers.png here -->)
+<img width="1417" height="567" alt="b2-grep-callers" src="https://github.com/user-attachments/assets/44df06be-61ee-497e-8c60-ded11205cf5b" />
 
 This shows three framework components that load the table's `onvalidation` (`onvalidation = get_config(...)`) and call it (`callback(onvalidation, ...)`): `BasicCRUD.create()/update()` (crud.py:237, 886), `CustomForm.validate()` (forms.py:1162-1229, which also validates *subtables*), and `ImportItem` (importer.py:1700-1718, CSV/XML import). These are CIS items C3–C5.
 
@@ -90,8 +93,9 @@ This shows three framework components that load the table's `onvalidation` (`onv
 git --no-pager grep -n -w available_capacity -- '*.py'
 git --no-pager grep -n -e 'settings\.cr\.shelter_units' -e 'settings\.cr\.shelter_blocked_capacity' -e 'settings\.cr\.shelter_registration ' -e 'get_cr_shelter_units()' -- '*.py'
 ```
-![grep available_capacity](<!-- drag b2-grep-available_capacity.png here -->)
-![grep settings](<!-- drag b2-grep-settings.png here -->)
+<img width="1080" height="715" alt="b2-grep-available_capacity" src="https://github.com/user-attachments/assets/46602250-1cd6-4c21-bb63-4aea82b06e75" />
+
+<img width="1587" height="360" alt="b2-grep-settings" src="https://github.com/user-attachments/assets/6c0bd836-f94e-49bf-ad2a-45bb86ab5972" />
 
 - `available_capacity` appears on 31 lines. The only **writers** are `Shelter.update_available_capacity()` (cr.py:2442-2503) and `HousingUnit.update_population()` (cr.py:2524-2591). They run *after* a registration is saved, called from `shelter_registration_onaccept`. Every other hit is a **reader**: `cr_warn_if_full` (cr.py:2724), `shelter_unit_status` (cr.py:1019) and list/filter/report columns in the MRCMS and GIMS templates.
 - **Configuration:** `get_cr_shelter_units()` decides whether S1 runs at all (cr.py:1775). MRCMS sets `shelter_units = True` and `shelter_blocked_capacity = True` (`MRCMS/config.py:240-241`). DRKCM, GIMS and SAFIRE set `shelter_registration = False`, so registrations don't exist in those templates.
@@ -108,8 +112,10 @@ $files | Where-Object { $_ -ne 'modules/s3db/cr.py' } | Group-Object | Sort-Obje
 git log '-L1875,1966:modules/s3db/cr.py' --format='COMMIT %h %ad %s' --date=short | Select-String '^COMMIT'
 git log '-L2701,2745:modules/s3db/cr.py' --format='COMMIT %h %ad %s' --date=short | Select-String '^COMMIT'
 ```
-![git co-change](<!-- drag b2-git-cochange.png here -->)
-![git log -L](<!-- drag b2-git-log-L.png here -->)
+
+<img width="1326" height="477" alt="b2-git-cochange" src="https://github.com/user-attachments/assets/5a394c9a-f997-45b7-b18a-0901a72fb10a" />
+
+<img width="1562" height="717" alt="b2-git-log-L" src="https://github.com/user-attachments/assets/298ae962-f471-40be-badc-be3299c99c1f" />
 
 169 commits touch `cr.py`. Most are large, project-wide commits, so I only counted commits with at most 6 files:
 
@@ -163,7 +169,7 @@ Level 0 = SIS · Level 1 = depends directly on the SIS · Level 2 = depends on a
 
 ### Ripple-effect graph
 
-![Ripple graph from SIS outward](<!-- drag b3-ripple-graph.png here -->)
+<img width="6022" height="2670" alt="b3-ripple-graph" src="https://github.com/user-attachments/assets/69ad55b1-1751-4f1f-8377-f6ac4d9ce264" />
 
 *Figure: ripple effect of CR 8 from the SIS (level 0) outward. Solid arrows = call/callback, dashed = data, dotted labels = configuration/co-change. An arrow X → Y means "a change in X can affect Y". Grey nodes are likely false positives.*
 
