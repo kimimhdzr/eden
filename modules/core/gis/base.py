@@ -943,7 +943,7 @@ class GIS:
                 # Enable C-based speedups available from 1.2.10+
                 from shapely import speedups
                 speedups.enable()
-            except:
+            except (ImportError, AttributeError):
                 current.log.info("S3GIS",
                                  "Upgrade Shapely for Performance enhancements")
 
