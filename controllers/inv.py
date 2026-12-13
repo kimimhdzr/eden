@@ -1378,7 +1378,7 @@ def adj_close():
 
     try:
         adj_id = request.args[0]
-    except:
+    except IndexError:
         redirect(URL(f="adj"))
 
     atable = s3db.inv_adj
