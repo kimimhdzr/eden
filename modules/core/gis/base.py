@@ -6175,9 +6175,11 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             # Refine to those locations with a WKT field
             wkt_no_bounds = no_bounds & (table.wkt != None) & (table.wkt != "")
             for location in db(wkt_no_bounds).select(table.wkt):
-                try :
+                try:
                     shape = wkt_loads(location.wkt)
-                except:
+                except Exception:
+                    # Invalid WKT; the exception class differs between Shapely
+                    # versions (ReadingError / WKTReadingError / GEOSException)
                     current.log.error("Error reading WKT", location.wkt)
                     continue
                 bounds = shape.bounds
