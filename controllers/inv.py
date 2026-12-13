@@ -1499,7 +1499,7 @@ def send_item_json():
 
     try:
         item_id = request.args[0]
-    except:
+    except IndexError:
         raise HTTP(400, current.xml.json_message(False, 400, "No value provided!"))
 
     inv_ship_status = s3db.inv_ship_status
