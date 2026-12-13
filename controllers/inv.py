@@ -935,7 +935,8 @@ def req_item_in_shipment(shipment_item,
     shipment_item_table = "inv_%s_item" % shipment_type
     try:
         item_id = shipment_item[shipment_item_table].item_id
-    except:
+    except (KeyError, AttributeError):
+        # Row comes from a join on inv_inv_item rather than the shipment item table
         item_id = shipment_item.inv_inv_item.item_id
 
     # Check for req_items
