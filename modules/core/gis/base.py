@@ -1479,7 +1479,8 @@ class GIS:
                                                                            ).first()
                         try:
                             pes.append(org.pe_id)
-                        except:
+                        except AttributeError:
+                            # org is None: organisation record not found
                             current.log.warning("Unable to find Org %s" % user.organisation_id)
                         if current.deployment_settings.get_org_branches():
                             # Also look for Parent Orgs
