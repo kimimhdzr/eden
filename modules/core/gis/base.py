@@ -1504,7 +1504,8 @@ class GIS:
                         pes = list(pes)
                         try:
                             pes.append(ogroup.pe_id)
-                        except:
+                        except AttributeError:
+                            # ogroup is None: organisation group record not found
                             current.log.warning("Unable to find Org Group %s" % user.org_group_id)
 
                     query = (ctable.uuid == "SITE_DEFAULT") | \
