@@ -1884,19 +1884,15 @@ class GIS:
         db = current.db
         s3db = current.s3db
 
-        # @ToDo: Avoid try/except here!
-        # - separate parameters best as even isinstance is expensive
-        try:
-            # location is passed as integer (location_id)
+        if isinstance(location, (int, str)):
+            # location is passed as an ID (location_id), not a record
+            # (a DAL Reference is an int subclass, so it is handled here too)
             table = s3db.gis_location
             location = db(table.id == location).select(table.id,
                                                        table.path,
                                                        table.level,
                                                        limitby = (0, 1),
                                                        cache=s3db.cache).first()
-        except:
-            # location is passed as record
-            pass
 
         if location.level == "L0":
             if key_type == "id":
