@@ -1069,7 +1069,7 @@ def recv_cancel():
 
     try:
         recv_id = request.args[0]
-    except:
+    except IndexError:
         redirect(URL(f="recv"))
 
     rtable = s3db.inv_recv
