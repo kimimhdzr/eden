@@ -4780,7 +4780,8 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         db = current.db
         try:
             table = db.gis_location
-        except:
+        except AttributeError:
+            # Table not yet defined in db (e.g. run from CLI)
             table = current.s3db.gis_location
         update_location_tree = GIS.update_location_tree
         wkt_centroid = GIS.wkt_centroid
