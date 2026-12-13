@@ -698,8 +698,9 @@ def recv():
         try:
             if record.recipient_id is None:
                 db(recvtable.id == record_id).update(recipient_id = auth.s3_logged_in_person())
-        except:
-            pass
+        except AttributeError:
+            # No matching shipment record (record is None)
+            current.log.warning("inv recv: no shipment found with id %s" % record_id)
 
     inv_ship_status = s3db.inv_ship_status
     SHIP_STATUS_IN_PROCESS = inv_ship_status["IN_PROCESS"]
