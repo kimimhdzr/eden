@@ -1918,10 +1918,7 @@ class GIS:
                                     (ttable.location_id == row.id)
                             tag = db(query).select(ttable.value,
                                                    limitby = (0, 1)).first()
-                            try:
-                                return tag.value
-                            except:
-                                return None
+                            return tag.value if tag else None
         return None
 
     # -------------------------------------------------------------------------
