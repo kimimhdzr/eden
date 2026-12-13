@@ -6158,7 +6158,7 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         try:
             from shapely.wkt import loads as wkt_loads
             SHAPELY = True
-        except:
+        except ImportError:
             SHAPELY = False
 
         db = current.db
