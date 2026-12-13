@@ -1119,8 +1119,8 @@ class GIS:
         db = current.db
         try:
             table = db.gis_location
-        except:
-            # Being run from CLI for debugging
+        except AttributeError:
+            # Being run from CLI for debugging (table not yet defined in db)
             table = current.s3db.gis_location
         query = (table.deleted == False)
         if level:
