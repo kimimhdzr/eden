@@ -423,7 +423,7 @@ def inv_item_packs():
 
     try:
         item_id = request.args[0]
-    except:
+    except IndexError:
         raise HTTP(400, current.xml.json_message(False, 400, "No value provided!"))
 
     table = s3db.inv_inv_item
