@@ -315,8 +315,9 @@ def inv_item():
                 if org_name:
                     try:
                         org_name = json.loads(xml.xml_decode(org_name))
-                    except:
-                        pass
+                    except (TypeError, ValueError):
+                        # Not JSON-encoded: keep the plain organisation name
+                        current.log.debug("inv_item import: organisation name is not JSON, using as-is: %s" % org_name)
                 if org_name:
                     query = (otable.name == org_name) & \
                             (stable.organisation_id == otable.id) & \
