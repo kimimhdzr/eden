@@ -518,7 +518,7 @@ def return_process():
 
     try:
         send_id = request.args[0]
-    except:
+    except IndexError:
         redirect(f="send")
 
     stable = s3db.inv_send
