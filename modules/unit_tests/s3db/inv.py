@@ -5260,6 +5260,72 @@ class InventoryControllerTests(SupplyChainTestCase):
         self.assertEqual(match_output, "MATCH")
 
     # -------------------------------------------------------------------------
+    def testInvIncomingDelegatesToRecvController(self):
+        """s3db.inv_incoming is exported and delegates to the inv/recv controller"""
+
+        import s3db.inv as inv_module
+
+        self.assertTrue(callable(current.s3db.inv_incoming))
+
+        captured = {}
+        def fake_crud_controller(*args, **kwargs):
+            captured["args"] = args
+            captured["kwargs"] = kwargs
+            return "INCOMING_OK"
+
+        orig_controller = getattr(inv_module, "crud_controller", None)
+        orig_get_vars = current.request.get_vars
+        orig_filter = current.response.s3.filter
+        try:
+            inv_module.crud_controller = fake_crud_controller
+            current.request.get_vars = Storage()
+            current.response.s3.filter = None
+
+            output = current.s3db.inv_incoming()
+        finally:
+            if orig_controller is not None:
+                inv_module.crud_controller = orig_controller
+            current.request.get_vars = orig_get_vars
+            current.response.s3.filter = orig_filter
+
+        self.assertEqual(output, "INCOMING_OK")
+        self.assertEqual(captured["args"], ("inv", "recv"))
+        self.assertIs(captured["kwargs"].get("rheader"),
+                      inv_module.inv_recv_rheader)
+
+    # -------------------------------------------------------------------------
+    def testInvIncomingHandlesInvalidViewingAndCustomRheader(self):
+        """s3db.inv_incoming ignores malformed viewing params and respects rheader"""
+
+        import s3db.inv as inv_module
+
+        captured = {}
+        custom_rheader = lambda r: "CUSTOM"
+        def fake_crud_controller(*args, **kwargs):
+            captured["kwargs"] = kwargs
+            captured["filter"] = current.response.s3.filter
+            return "SAFE_OK"
+
+        orig_controller = getattr(inv_module, "crud_controller", None)
+        orig_get_vars = current.request.get_vars
+        orig_filter = current.response.s3.filter
+        try:
+            inv_module.crud_controller = fake_crud_controller
+            current.request.get_vars = Storage(viewing="nonexistent_table.abc")
+            current.response.s3.filter = None
+
+            output = current.s3db.inv_incoming(rheader=custom_rheader)
+        finally:
+            if orig_controller is not None:
+                inv_module.crud_controller = orig_controller
+            current.request.get_vars = orig_get_vars
+            current.response.s3.filter = orig_filter
+
+        self.assertEqual(output, "SAFE_OK")
+        self.assertIs(captured["kwargs"].get("rheader"), custom_rheader)
+        self.assertIsNone(captured["filter"])
+
+    # -------------------------------------------------------------------------
     def testReqItemsForInvReturnsEarliestOutstandingItem(self):
         """req_items_for_inv keeps the earliest outstanding request per item"""
 
