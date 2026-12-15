@@ -213,8 +213,10 @@ class S3Msg:
                                                          limitby=(0, 1)).first()
 
             return srecord.priority
-        except:
-            # Return max value i.e. assign lowest priority
+        except AttributeError as e:
+            # Message or sender record not found
+            # => return max value i.e. assign lowest priority
+            current.log.debug("S3Msg.sort_by_sender: no priority for message %s" % row.id, e)
             return sys.maxsize
 
     # -------------------------------------------------------------------------
@@ -414,7 +416,8 @@ class S3Msg:
                            contact_method = contact_method,
                            system_generated = system_generated)
                     listindex = listindex + 1
-                except:
+                except Exception as e:
+                    current.log.error("S3Msg.send_by_pe_id: could not queue message %s for pe_id %s" % (message_id, _id), e)
                     return listindex
         else:
             try:
@@ -422,7 +425,8 @@ class S3Msg:
                              pe_id = pe_id,
                              contact_method = contact_method,
                              system_generated = system_generated)
-            except:
+            except Exception as e:
+                current.log.error("S3Msg.send_by_pe_id: could not queue message %s for pe_id %s" % (message_id, pe_id), e)
                 return False
 
         # Process OutBox async
@@ -732,7 +736,9 @@ class S3Msg:
                                                from_address = from_address,
                                                attachments = attachments,
                                                )
-                except:
+                except Exception as e:
+                    # Any failure in the send backend must not stop the outbox
+                    current.log.error("S3Msg.process_outbox: sending message %s to pe_id %s failed" % (message_id, pe_id), e)
                     status = False
 
             elif entity_type == "pr_group":
@@ -1246,7 +1252,8 @@ class S3Msg:
                                      subject = "",
                                      message = text)
             return result
-        except:
+        except Exception as e:
+            current.log.error("S3Msg.send_sms_via_smtp: sending SMS to %s failed" % to, e)
             return False
 
     #-------------------------------------------------------------------------------------------------
@@ -1306,8 +1313,12 @@ class S3Msg:
             #else:
             #    session.flash = T("Message Sent")
             #    redirect(URL(f='index'))
-        except:
-            pass
+        except (URLError, OSError) as e:
+            # HTTPError is a subclass of URLError
+            current.log.error("S3Msg.send_sms_via_tropo: request to Tropo failed for message %s" % message_id, e)
+        except Exception as e:
+            # e.g. database error on the scratch table insert
+            current.log.error("S3Msg.send_sms_via_tropo: could not queue message %s" % message_id, e)
 
         # Return False because the API needs to ask us for the messsage again.
         return False
@@ -1341,7 +1352,7 @@ class S3Msg:
         function_name = "poll_%s" % channel_type
         try:
             fn = getattr(S3Msg, function_name)
-        except:
+        except AttributeError:
             error = "Unsupported Channel: %s" % channel_type
             current.log.error(error)
             return error
@@ -1940,9 +1951,9 @@ class S3Msg:
                         location_id = ginsert(**data)
                         data["id"] = location_id
                         gis.update_location_tree(data)
-                except:
+                except Exception as e:
                     # Don't die on badly-formed Geo
-                    pass
+                    current.log.warning("S3Msg.poll_rss: could not store location (%s, %s) for entry %s" % (lat, lon, entry.get("link")), e)
 
             # Get links - these can be multiple with certain type
             links = entry.get("links", [])
