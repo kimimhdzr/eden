@@ -466,6 +466,7 @@ class GIS:
 
         try:
             from geopy import geocoders
+            from geopy.exc import GeopyError
         except ImportError:
             current.log.error("S3GIS unresolved dependency: geopy required for Geocoder support")
             return "S3GIS unresolved dependency: geopy required for Geocoder support"
@@ -569,8 +570,9 @@ class GIS:
 
         try:
             results = geocode_(location, exactly_one=False)
-        except:
-            error = sys.exc_info()[1]
+        except GeopyError as error:
+            # Service unavailable, timed out, quota exceeded, bad credentials...
+            current.log.warning("S3GIS: Geocoder error for %s: %s" % (location, error))
             output = str(error)
         else:
             if results is None:
