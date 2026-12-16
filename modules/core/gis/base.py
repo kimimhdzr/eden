@@ -3123,12 +3123,10 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             config = the_set.select(ctable.temp,
                                     limitby = (0, 1)
                                     ).first()
-            try:
-                if config.temp:
-                    the_set.delete()
-            except:
-                # Record not found?
-                pass
+            if config is None:
+                current.log.warning("S3GIS: Temporary config %s not found, nothing to delete" % config_id)
+            elif config.temp:
+                the_set.delete()
 
         # Pass the result back to the User
         return filename
