@@ -396,9 +396,9 @@ class GIS:
 
                     try:
                         f = open(_filepath, "wb")
-                    except:
-                        # Trying to write the Folder
-                        pass
+                    except OSError:
+                        # Trying to write the Folder (directory entry in the KMZ)
+                        current.log.debug("S3GIS: Skipping KMZ entry %s (cannot open for writing)" % filename)
                     else:
                         filenames.append(filename)
                         __file = myfile.read(filename)
