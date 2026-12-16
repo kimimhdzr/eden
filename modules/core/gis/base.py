@@ -3779,7 +3779,7 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         elif source == "gadmv1":
             try:
                 from osgeo import ogr
-            except:
+            except ImportError:
                 current.log.error("Unable to import ogr. Please install python-gdal bindings: GDAL-1.8.1+")
                 return
 
