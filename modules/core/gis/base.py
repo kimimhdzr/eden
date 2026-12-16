@@ -4583,16 +4583,12 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             # 5 levels of hierarchy or 4?
             # @ToDo make more extensible still
             #gis_location_hierarchy = self.get_location_hierarchy()
-            try:
-                #label = gis_location_hierarchy["L5"]
-                level = "L5"
-                parent_level = "L4"
-            except:
-                # ADM4 data in Geonames isn't always good (e.g. PK bad)
-                level = "L4"
-                parent_level = "L3"
-            finally:
-                fc = "PPL"
+            # @ToDo: once the hierarchy lookup above is restored, fall back to
+            #        level = "L4", parent_level = "L3" if there is no L5 label
+            #        (ADM4 data in Geonames isn't always good (e.g. PK bad))
+            level = "L5"
+            parent_level = "L4"
+            fc = "PPL"
 
         deleted = (table.deleted == False)
         query = deleted & (table.level == parent_level)
