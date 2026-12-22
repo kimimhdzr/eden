@@ -892,6 +892,22 @@ class GetParentCountryTests(unittest.TestCase):
         self.assertIsNone(current.gis.get_parent_country(self.L0_nocode_id,
                                                          key_type="code"))
 
+    def testCodeMissingIsLogged(self):
+        """ A country without an ISO2 tag is logged, not ignored silently """
+
+        log = current.log
+        saved_warning = log.warning
+        warnings = []
+        log.warning = lambda message, value=None: warnings.append((message, value))
+        try:
+            current.gis.get_parent_country(self.L0_nocode_id, key_type="code")
+        finally:
+            log.warning = saved_warning
+
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("ISO2", warnings[0][0])
+        self.assertEqual(warnings[0][1], self.L0_nocode_id)
+
 # =============================================================================
 if __name__ == "__main__":
 
