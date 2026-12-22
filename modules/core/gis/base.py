@@ -1903,7 +1903,11 @@ class GIS:
                         (ttable.location_id == location.id)
                 tag = db(query).select(ttable.value,
                                        limitby = (0, 1)).first()
-                return tag.value if tag else None
+                if not tag:
+                    current.log.warning("S3GIS: country has no ISO2 code",
+                                        value = location.id)
+                    return None
+                return tag.value
         else:
             parents = self.get_parents(location.id,
                                        feature=location)
