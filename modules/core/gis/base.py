@@ -6169,6 +6169,8 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             from shapely.wkt import loads as wkt_loads
             SHAPELY = True
         except ImportError:
+            current.log.warning("S3GIS: Shapely not installed, set_all_bounds() "
+                                "sets bounds from lat/lon only, not from shapes")
             SHAPELY = False
 
         db = current.db
