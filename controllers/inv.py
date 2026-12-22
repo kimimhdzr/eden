@@ -53,7 +53,9 @@ def warehouse():
                     s3db.configure("inv_inv_item",
                                    list_fields = list_fields,
                                    )
-                except:
+                except (AttributeError, ValueError):
+                    # No list_fields configured (None), or site_id not in them:
+                    # nothing to remove, so keep the list as it is
                     pass
 
             elif component_name == "recv":
