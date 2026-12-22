@@ -4735,6 +4735,8 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
                 from shapely.wkt import loads as wkt_loads
                 SHAPELY = True
             except ImportError:
+                current.log.warning("S3GIS: Shapely not installed, parse_location() "
+                                    "cannot work out the centre point or bounds")
                 SHAPELY = False
 
             if SHAPELY:
