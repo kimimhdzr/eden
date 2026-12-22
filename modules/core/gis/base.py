@@ -1922,7 +1922,11 @@ class GIS:
                                     (ttable.location_id == row.id)
                             tag = db(query).select(ttable.value,
                                                    limitby = (0, 1)).first()
-                            return tag.value if tag else None
+                            if not tag:
+                                current.log.warning("S3GIS: country has no ISO2 code",
+                                                    value = row.id)
+                                return None
+                            return tag.value
         return None
 
     # -------------------------------------------------------------------------
