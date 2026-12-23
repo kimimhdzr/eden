@@ -136,7 +136,8 @@ def define_map(height = None,
     if config:
         try:
             config = int(config)
-        except:
+        except (ValueError, TypeError) as e:
+            current.log.debug("gis.define_map: invalid config var %r" % (config,), value=e)
             config = None
         else:
             config = gis.set_config(config)
@@ -685,7 +686,7 @@ def ldata():
     req_args = request.args
     try:
         location_id = req_args[0]
-    except:
+    except IndexError:
         raise HTTP(400)
 
     s3base.s3_keep_messages()
@@ -743,12 +744,14 @@ def ldata():
         if translate:
             try:
                 id_level = int(locations.as_dict(key="gis_location.id")[location_id]["gis_location"]["level"][1:])
-            except:
+            except (KeyError, TypeError, ValueError) as e:
+                current.log.debug("gis.ldata: unable to resolve level for location %s" % location_id, value=e)
                 return "{}"
         else:
             try:
                 id_level = int(locations.as_dict()[location_id]["level"][1:])
-            except:
+            except (KeyError, TypeError, ValueError) as e:
+                current.log.debug("gis.ldata: unable to resolve level for location %s" % location_id, value=e)
                 return "{}"
 
         output_level = id_level + 1
@@ -836,7 +839,7 @@ def hdata():
 
     try:
         location_id = request.args[0]
-    except:
+    except IndexError:
         raise HTTP(400)
 
     response.headers["Content-Type"] = "application/json"
@@ -918,7 +921,7 @@ def l0():
 
     try:
         record_id = request.args[0]
-    except:
+    except IndexError:
         item = current.xml.json_message(False, 400, "Need to specify a record ID!")
         raise HTTP(400, body=item)
 
@@ -1308,20 +1311,14 @@ def config():
                 if post_vars.get("temp", False):
                     # This is coming from a Print Screenshot
                     # Hide the message
-                    try:
-                        del result["message"]
-                    except:
-                        pass
+                    result.pop("message", None)
                     # Add the ID
                     result["id"] = config_id
                     output["item"] = json.dumps(result, separators=SEPARATORS)
                 elif post_vars.get("hide", False):
                     # This is coming from Save Panel
                     # Hide the message
-                    try:
-                        del result["message"]
-                    except:
-                        pass
+                    result.pop("message", None)
                     output["item"] = json.dumps(result, separators=SEPARATORS)
                 # Process Layers
                 ltable = s3db.gis_layer_config
@@ -3366,10 +3363,7 @@ def geocode_manual():
                     add_feature = False
                     add_feature_active = False
 
-                try:
-                    location
-                except:
-                    location = get_location_info()
+                location = get_location_info()
                 if location and location.lat is not None and location.lon is not None:
                     lat = location.lat
                     lon = location.lon
@@ -3669,14 +3663,8 @@ def maps():
         # Layers
         layers = []
         for layer in source["map"]["layers"]:
-            try:
-                opacity = layer["opacity"]
-            except:
-                opacity = None
-            try:
-                name = layer["name"]
-            except:
-                name = None
+            opacity = layer.get("opacity")
+            name = layer.get("name")
             query = (ltable.source == layer["source"]) & \
                     (ltable.name == name) & \
                     (ltable.visibility == layer["visibility"]) & \
@@ -3689,26 +3677,11 @@ def maps():
                 layers.append(_layer.id)
             else:
                 # This is a new layer
-                try:
-                    type_ = layer["type"]
-                except:
-                    type_ = None
-                try:
-                    group_ = layer["group"]
-                except:
-                    group_ = None
-                try:
-                    fixed = layer["fixed"]
-                except:
-                    fixed = None
-                try:
-                    format = layer["format"]
-                except:
-                    format = None
-                try:
-                    transparent = layer["transparent"]
-                except:
-                    transparent = None
+                type_ = layer.get("type")
+                group_ = layer.get("group")
+                fixed = layer.get("fixed")
+                format = layer.get("format")
+                transparent = layer.get("transparent")
                 # Add a new record to the gis_wmc_layer table
                 _layer = ltable.insert(source = layer["source"],
                                        name = name,
@@ -3754,14 +3727,8 @@ def maps():
         # Layers
         layers = []
         for layer in source["map"]["layers"]:
-            try:
-                opacity = layer["opacity"]
-            except:
-                opacity = None
-            try:
-                name = layer["name"]
-            except:
-                name = None
+            opacity = layer.get("opacity")
+            name = layer.get("name")
             query = (ltable.source == layer["source"]) & \
                     (ltable.name == name) & \
                     (ltable.visibility == layer["visibility"]) & \
@@ -3774,26 +3741,11 @@ def maps():
                 layers.append(_layer.id)
             else:
                 # This is a new layer
-                try:
-                    type_ = layer["type"]
-                except:
-                    type_ = None
-                try:
-                    group_ = layer["group"]
-                except:
-                    group_ = None
-                try:
-                    fixed = layer["fixed"]
-                except:
-                    fixed = None
-                try:
-                    format = layer["format"]
-                except:
-                    format = None
-                try:
-                    transparent = layer["transparent"]
-                except:
-                    transparent = None
+                type_ = layer.get("type")
+                group_ = layer.get("group")
+                fixed = layer.get("fixed")
+                format = layer.get("format")
+                transparent = layer.get("transparent")
                 # Add a new record to the gis_wmc_layer table
                 _layer = ltable.insert(source = layer["source"],
                                        name = name,
