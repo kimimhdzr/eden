@@ -337,6 +337,66 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(out_msg.status, 5) # Failed
 
     # -------------------------------------------------------------------------
+    def testSendByPeIdSkipsInvalidRecipient(self):
+        """
+            Test that an invalid recipient in the middle of a list
+            does not stop the recipients after it from being queued
+        """
+
+        db = current.db
+        s3db = current.s3db
+        msg = current.msg
+
+        resource = s3db.resource("pr_person", uid=["MsgTestPerson1",
+                                                   "MsgTestPerson2"])
+        rows = resource.select(["pe_id"], as_rows=True)
+        pe_id1, pe_id2 = [row.pe_id for row in rows]
+
+        # Don't process the outbox (or send anything) during this test
+        s3task = current.s3task
+        run_async = s3task.run_async
+        processed = []
+        s3task.run_async = lambda *args, **kwargs: processed.append(args)
+        try:
+            result = msg.send_by_pe_id([pe_id1, "not-a-pe-id", pe_id2],
+                                       subject = "Test Email",
+                                       message = "Unit Test",
+                                       )
+        finally:
+            s3task.run_async = run_async
+
+        # Returns the message ID, not False
+        self.assertNotEqual(result, False)
+
+        # Both valid recipients are queued
+        outbox = s3db.msg_outbox
+        queued = db(outbox.message_id == result).select(outbox.pe_id)
+        self.assertEqual(sorted(row.pe_id for row in queued),
+                         sorted([pe_id1, pe_id2]))
+
+        # Outbox processing has been triggered
+        self.assertEqual(len(processed), 1)
+
+    # -------------------------------------------------------------------------
+    def testSendByPeIdAllInvalidRecipients(self):
+        """ Test that False is returned if no recipient could be queued """
+
+        s3task = current.s3task
+        run_async = s3task.run_async
+        processed = []
+        s3task.run_async = lambda *args, **kwargs: processed.append(args)
+        try:
+            result = current.msg.send_by_pe_id(["not-a-pe-id", "also-invalid"],
+                                               subject = "Test Email",
+                                               message = "Unit Test",
+                                               )
+        finally:
+            s3task.run_async = run_async
+
+        self.assertIs(result, False)
+        self.assertEqual(len(processed), 0)
+
+    # -------------------------------------------------------------------------
     def send_email(self, recipient, *args, **kwargs):
         """ Dummy send mechanism """
 

@@ -407,7 +407,9 @@ class S3Msg:
         table = s3db.msg_outbox
         if isinstance(pe_id, list):
             # Add an entry per recipient
-            listindex = 0
+            # - a recipient that can't be queued is logged and skipped,
+            #   so that it does not stop the others from receiving the message
+            queued = 0
             insert = table.insert
             for _id in pe_id:
                 try:
@@ -415,10 +417,13 @@ class S3Msg:
                            pe_id = _id,
                            contact_method = contact_method,
                            system_generated = system_generated)
-                    listindex = listindex + 1
                 except Exception as e:
                     current.log.error("S3Msg.send_by_pe_id: could not queue message %s for pe_id %s" % (message_id, _id), e)
-                    return listindex
+                    continue
+                queued += 1
+            if not queued:
+                # Nobody could be queued
+                return False
         else:
             try:
                 table.insert(message_id = message_id,
