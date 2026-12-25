@@ -943,7 +943,7 @@ class GIS:
                 # Enable C-based speedups available from 1.2.10+
                 from shapely import speedups
                 speedups.enable()
-            except:
+            except (ImportError, AttributeError):
                 current.log.info("S3GIS",
                                  "Upgrade Shapely for Performance enhancements")
 
@@ -1119,8 +1119,8 @@ class GIS:
         db = current.db
         try:
             table = db.gis_location
-        except:
-            # Being run from CLI for debugging
+        except AttributeError:
+            # Being run from CLI for debugging (table not yet defined in db)
             table = current.s3db.gis_location
         query = (table.deleted == False)
         if level:
@@ -1479,7 +1479,8 @@ class GIS:
                                                                            ).first()
                         try:
                             pes.append(org.pe_id)
-                        except:
+                        except AttributeError:
+                            # org is None: organisation record not found
                             current.log.warning("Unable to find Org %s" % user.organisation_id)
                         if current.deployment_settings.get_org_branches():
                             # Also look for Parent Orgs
@@ -1503,7 +1504,8 @@ class GIS:
                         pes = list(pes)
                         try:
                             pes.append(ogroup.pe_id)
-                        except:
+                        except AttributeError:
+                            # ogroup is None: organisation group record not found
                             current.log.warning("Unable to find Org Group %s" % user.org_group_id)
 
                     query = (ctable.uuid == "SITE_DEFAULT") | \
@@ -1882,19 +1884,15 @@ class GIS:
         db = current.db
         s3db = current.s3db
 
-        # @ToDo: Avoid try/except here!
-        # - separate parameters best as even isinstance is expensive
-        try:
-            # location is passed as integer (location_id)
+        if isinstance(location, (int, str)):
+            # location is passed as an ID (location_id), not a record
+            # (a DAL Reference is an int subclass, so it is handled here too)
             table = s3db.gis_location
             location = db(table.id == location).select(table.id,
                                                        table.path,
                                                        table.level,
                                                        limitby = (0, 1),
                                                        cache=s3db.cache).first()
-        except:
-            # location is passed as record
-            pass
 
         if location.level == "L0":
             if key_type == "id":
@@ -1905,10 +1903,11 @@ class GIS:
                         (ttable.location_id == location.id)
                 tag = db(query).select(ttable.value,
                                        limitby = (0, 1)).first()
-                try:
-                    return tag.value
-                except:
+                if not tag:
+                    current.log.warning("S3GIS: country has no ISO2 code",
+                                        value = location.id)
                     return None
+                return tag.value
         else:
             parents = self.get_parents(location.id,
                                        feature=location)
@@ -1923,10 +1922,11 @@ class GIS:
                                     (ttable.location_id == row.id)
                             tag = db(query).select(ttable.value,
                                                    limitby = (0, 1)).first()
-                            try:
-                                return tag.value
-                            except:
+                            if not tag:
+                                current.log.warning("S3GIS: country has no ISO2 code",
+                                                    value = row.id)
                                 return None
+                            return tag.value
         return None
 
     # -------------------------------------------------------------------------
@@ -4734,7 +4734,9 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             try:
                 from shapely.wkt import loads as wkt_loads
                 SHAPELY = True
-            except:
+            except ImportError:
+                current.log.warning("S3GIS: Shapely not installed, parse_location() "
+                                    "cannot work out the centre point or bounds")
                 SHAPELY = False
 
             if SHAPELY:
@@ -4788,7 +4790,8 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         db = current.db
         try:
             table = db.gis_location
-        except:
+        except AttributeError:
+            # Table not yet defined in db (e.g. run from CLI)
             table = current.s3db.gis_location
         update_location_tree = GIS.update_location_tree
         wkt_centroid = GIS.wkt_centroid
@@ -6165,7 +6168,9 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         try:
             from shapely.wkt import loads as wkt_loads
             SHAPELY = True
-        except:
+        except ImportError:
+            current.log.warning("S3GIS: Shapely not installed, set_all_bounds() "
+                                "sets bounds from lat/lon only, not from shapes")
             SHAPELY = False
 
         db = current.db
@@ -6182,9 +6187,11 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             # Refine to those locations with a WKT field
             wkt_no_bounds = no_bounds & (table.wkt != None) & (table.wkt != "")
             for location in db(wkt_no_bounds).select(table.wkt):
-                try :
+                try:
                     shape = wkt_loads(location.wkt)
-                except:
+                except Exception:
+                    # Invalid WKT; the exception class differs between Shapely
+                    # versions (ReadingError / WKTReadingError / GEOSException)
                     current.log.error("Error reading WKT", location.wkt)
                     continue
                 bounds = shape.bounds
