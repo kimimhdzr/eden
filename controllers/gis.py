@@ -3823,59 +3823,6 @@ def maps():
     raise HTTP(501)
 
 # =============================================================================
-def potlatch2():
-    """
-        Custom View for the Potlatch2 OpenStreetMap editor
-        http://wiki.openstreetmap.org/wiki/Potlatch_2
-    """
-
-    config = gis.get_config()
-    pe_id = auth.s3_user_pe_id(auth.user.id) if auth.s3_logged_in() else None
-    opt = s3db.auth_user_options_get_osm(auth.user.pe_id) if pe_id else None
-    if opt:
-        osm_oauth_consumer_key, osm_oauth_consumer_secret = opt
-        gpx_url = None
-        if "gpx_id" in request.vars:
-            # Pass in a GPX Track
-            # @ToDo: Set the viewport based on the Track, if one is specified
-            table = s3db.gis_layer_track
-            query = (table.id == request.vars.gpx_id)
-            track = db(query).select(table.track,
-                                     limitby=(0, 1)).first()
-            if track:
-                gpx_url = "%s/%s" % (URL(c="default", f="download"),
-                                     track.track)
-
-        if "lat" in request.vars:
-            lat = request.vars.lat
-            lon = request.vars.lon
-        else:
-            lat = config.lat
-            lon = config.lon
-
-        if "zoom" in request.vars:
-            zoom = request.vars.zoom
-        else:
-            # This isn't good as it makes for too large an area to edit
-            #zoom = config.zoom
-            zoom = 14
-
-        site_name = settings.get_system_name_short()
-
-        return {"lat": lat,
-                "lon": lon,
-                "zoom": zoom,
-                "gpx_url": gpx_url,
-                "site_name": site_name,
-                "key": osm_oauth_consumer_key,
-                "secret": osm_oauth_consumer_secret,
-                }
-
-    else:
-        session.warning = T("To edit OpenStreetMap, you need to edit the OpenStreetMap settings in your Map Config")
-        redirect(URL(c="pr", f="person", args=["config"]))
-
-# =============================================================================
 def proxy():
     """
         Based on http://trac.openlayers.org/browser/trunk/openlayers/examples/proxy.cgi
