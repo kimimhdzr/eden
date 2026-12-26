@@ -471,7 +471,7 @@ def send_returns():
     try:
         send_id = request.args[0]
     except IndexError:
-        redirect(f="send")
+        redirect(URL(f="send"))
 
     stable = s3db.inv_send
     if not auth.s3_has_permission("update", stable, record_id=send_id):
@@ -521,7 +521,7 @@ def return_process():
     try:
         send_id = request.args[0]
     except IndexError:
-        redirect(f="send")
+        redirect(URL(f="send"))
 
     stable = s3db.inv_send
     if not auth.s3_has_permission("update", stable, record_id=send_id):
@@ -592,7 +592,7 @@ def send_cancel():
     try:
         send_id = request.args[0]
     except IndexError:
-        redirect(f="send")
+        redirect(URL(f="send"))
 
     stable = s3db.inv_send
     if not auth.s3_has_permission("delete", stable, record_id=send_id):
