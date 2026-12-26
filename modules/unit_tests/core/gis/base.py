@@ -819,11 +819,61 @@ class NoGisConfigTests(unittest.TestCase):
         self.assertTrue("Map cannot display without GIS config!" in s3_str(xml))
 
 # =============================================================================
+class GeometryValidationTests(unittest.TestCase):
+    """ Regression tests for GIS geometry validation and output """
+
+    def testValidGeoJSON(self):
+        form = Storage(vars=Storage(wkt='{"type":"Point","coordinates":[80,6]}'),
+                       errors=Storage())
+
+        current.gis.wkt_centroid(form)
+
+        self.assertFalse(form.errors)
+        self.assertEqual(form.vars.wkt, "POINT (80 6)")
+        self.assertEqual((form.vars.lon, form.vars.lat), (80, 6))
+
+    def testUnknownGeoJSONType(self):
+        form = Storage(vars=Storage(wkt='{"type":"Blob","coordinates":[]}'),
+                       errors=Storage())
+
+        current.gis.wkt_centroid(form)
+
+        self.assertEqual(form.errors.wkt, current.messages.invalid_wkt)
+
+    def testEmptyPolygon(self):
+        form = Storage(vars=Storage(wkt="POLYGON EMPTY"), errors=Storage())
+
+        current.gis.wkt_centroid(form)
+
+        self.assertEqual(form.errors.gis_feature_type, current.messages.centroid_error)
+
+    def testInvalidWKT(self):
+        form = Storage(vars=Storage(wkt="Not WKT"), errors=Storage())
+
+        current.gis.wkt_centroid(form)
+
+        self.assertEqual(form.errors.wkt, current.messages.invalid_wkt)
+
+    def testMissingPolygonLocation(self):
+        table = current.s3db.gis_location
+        location_id = -1
+        while current.db(table.id == location_id).count():
+            location_id -= 1
+
+        self.assertIsNone(current.gis.get_features_in_polygon(location_id))
+
+    def testSimplifyWKTOutput(self):
+        wkt = current.gis.simplify("POINT (80 6)", tolerance=0, precision=4)
+
+        self.assertEqual(wkt, "POINT (80 6)")
+
+# =============================================================================
 if __name__ == "__main__":
 
     run_suite(
         LocationTreeTests,
         NoGisConfigTests,
+        GeometryValidationTests,
         )
 
 # END ========================================================================

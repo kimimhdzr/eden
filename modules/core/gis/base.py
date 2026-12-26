@@ -5959,13 +5959,15 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         else:
             wkt = form_vars.get("wkt", None)
             if wkt:
+                from shapely.errors import ShapelyError
+
                 if wkt[0] == "{":
                     # This is a GeoJSON geometry
                     from shapely.geometry import shape as shape_loads
                     try:
                         js = json.loads(wkt)
                         shape = shape_loads(js)
-                    except (ValueError, TypeError, KeyError, AttributeError) as error:
+                    except (ShapelyError, ValueError, TypeError, KeyError, AttributeError) as error:
                         current.log.error("Invalid GeoJSON geometry: %s" % error)
                         form.errors["wkt"] = current.messages.invalid_wkt
                         return
@@ -6036,7 +6038,7 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
                         form_vars.lat_min = bounds[1]
                         form_vars.lon_max = bounds[2]
                         form_vars.lat_max = bounds[3]
-                except (ValueError, AttributeError, RuntimeError) as error:
+                except (ShapelyError, ValueError, AttributeError, RuntimeError) as error:
                     current.log.error("Unable to calculate geometry centroid or bounds: %s" % error)
                     form.errors.gis_feature_type = current.messages.centroid_error
 
@@ -6301,7 +6303,7 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
 
         # Output
         if output == "wkt":
-            output = shape.to_wkt()
+            output = shape.wkt
         elif output == "geojson":
             from ...geojson import dumps
             # Compact Encoding
