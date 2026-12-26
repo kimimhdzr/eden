@@ -53,7 +53,9 @@ def warehouse():
                     s3db.configure("inv_inv_item",
                                    list_fields = list_fields,
                                    )
-                except:
+                except (AttributeError, ValueError):
+                    # No list_fields configured (None), or site_id not in them:
+                    # nothing to remove, so keep the list as it is
                     pass
 
             elif component_name == "recv":
@@ -315,8 +317,9 @@ def inv_item():
                 if org_name:
                     try:
                         org_name = json.loads(xml.xml_decode(org_name))
-                    except:
-                        pass
+                    except (TypeError, ValueError):
+                        # Not JSON-encoded: keep the plain organisation name
+                        current.log.debug("inv_item import: organisation name is not JSON, using as-is: %s" % org_name)
                 if org_name:
                     query = (otable.name == org_name) & \
                             (stable.organisation_id == otable.id) & \
@@ -391,7 +394,7 @@ def inv_item_quantity():
 
     try:
         item_id = request.args[0]
-    except:
+    except IndexError:
         raise HTTP(400, current.xml.json_message(False, 400, "No value provided!"))
 
     table = s3db.inv_inv_item
@@ -422,7 +425,7 @@ def inv_item_packs():
 
     try:
         item_id = request.args[0]
-    except:
+    except IndexError:
         raise HTTP(400, current.xml.json_message(False, 400, "No value provided!"))
 
     table = s3db.inv_inv_item
@@ -467,7 +470,7 @@ def send_returns():
 
     try:
         send_id = request.args[0]
-    except:
+    except IndexError:
         redirect(f="send")
 
     stable = s3db.inv_send
@@ -517,7 +520,7 @@ def return_process():
 
     try:
         send_id = request.args[0]
-    except:
+    except IndexError:
         redirect(f="send")
 
     stable = s3db.inv_send
@@ -588,7 +591,7 @@ def send_cancel():
 
     try:
         send_id = request.args[0]
-    except:
+    except IndexError:
         redirect(f="send")
 
     stable = s3db.inv_send
@@ -697,8 +700,9 @@ def recv():
         try:
             if record.recipient_id is None:
                 db(recvtable.id == record_id).update(recipient_id = auth.s3_logged_in_person())
-        except:
-            pass
+        except AttributeError:
+            # No matching shipment record (record is None)
+            current.log.warning("inv recv: no shipment found with id %s" % record_id)
 
     inv_ship_status = s3db.inv_ship_status
     SHIP_STATUS_IN_PROCESS = inv_ship_status["IN_PROCESS"]
@@ -933,7 +937,8 @@ def req_item_in_shipment(shipment_item,
     shipment_item_table = "inv_%s_item" % shipment_type
     try:
         item_id = shipment_item[shipment_item_table].item_id
-    except:
+    except (KeyError, AttributeError):
+        # Row comes from a join on inv_inv_item rather than the shipment item table
         item_id = shipment_item.inv_inv_item.item_id
 
     # Check for req_items
@@ -1066,7 +1071,7 @@ def recv_cancel():
 
     try:
         recv_id = request.args[0]
-    except:
+    except IndexError:
         redirect(URL(f="recv"))
 
     rtable = s3db.inv_recv
@@ -1375,7 +1380,7 @@ def adj_close():
 
     try:
         adj_id = request.args[0]
-    except:
+    except IndexError:
         redirect(URL(f="adj"))
 
     atable = s3db.inv_adj
@@ -1457,7 +1462,7 @@ def recv_item_json():
 
     try:
         item_id = request.args[0]
-    except:
+    except IndexError:
         raise HTTP(400, current.xml.json_message(False, 400, "No value provided!"))
 
     inv_ship_status = s3db.inv_ship_status
@@ -1496,7 +1501,7 @@ def send_item_json():
 
     try:
         item_id = request.args[0]
-    except:
+    except IndexError:
         raise HTTP(400, current.xml.json_message(False, 400, "No value provided!"))
 
     inv_ship_status = s3db.inv_ship_status
