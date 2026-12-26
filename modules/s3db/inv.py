@@ -3669,7 +3669,7 @@ def inv_recv_rheader(r):
             s3db = current.s3db
             settings = current.deployment_settings
 
-            tabs = [(T("Edit Details"), None),
+            tabs = [(T("Edit Details"), None, {"native": True}),
                     (T("Items"), "track_item"),
                     ]
             if settings.get_inv_document_filing():
@@ -5204,11 +5204,12 @@ def inv_incoming(rheader=None):
                     else:
                         s3.filter = query
 
-    s3db.configure("inv_recv",
-                   insertable = False,
-                   editable = False,
-                   deletable = False,
-                   )
+    for tablename in ("inv_recv", "inv_track_item"):
+        s3db.configure(tablename,
+                       insertable = False,
+                       editable = False,
+                       deletable = False,
+                       )
     
     if rheader is None:
         rheader = inv_recv_rheader
