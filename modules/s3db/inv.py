@@ -5204,6 +5204,12 @@ def inv_incoming(rheader=None):
                     else:
                         s3.filter = query
 
+    s3db.configure("inv_recv",
+                   insertable = False,
+                   editable = False,
+                   deletable = False,
+                   )
+    
     if rheader is None:
         rheader = inv_recv_rheader
 

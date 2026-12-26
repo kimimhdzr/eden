@@ -5265,7 +5265,8 @@ class InventoryControllerTests(SupplyChainTestCase):
 
         import s3db.inv as inv_module
 
-        self.assertTrue(callable(current.s3db.inv_incoming))
+        s3db = current.s3db
+        self.assertTrue(callable(s3db.inv_incoming))
 
         captured = {}
         def fake_crud_controller(*args, **kwargs):
@@ -5276,17 +5277,25 @@ class InventoryControllerTests(SupplyChainTestCase):
         orig_controller = getattr(inv_module, "crud_controller", None)
         orig_get_vars = current.request.get_vars
         orig_filter = current.response.s3.filter
+        saved_insertable = s3db.get_config("inv_recv", "insertable")
+        saved_editable = s3db.get_config("inv_recv", "editable")
+        saved_deletable = s3db.get_config("inv_recv", "deletable")
         try:
             inv_module.crud_controller = fake_crud_controller
             current.request.get_vars = Storage()
             current.response.s3.filter = None
 
-            output = current.s3db.inv_incoming()
+            output = s3db.inv_incoming()
         finally:
             if orig_controller is not None:
                 inv_module.crud_controller = orig_controller
             current.request.get_vars = orig_get_vars
             current.response.s3.filter = orig_filter
+            s3db.configure("inv_recv",
+                           insertable=saved_insertable,
+                           editable=saved_editable,
+                           deletable=saved_deletable,
+                           )
 
         self.assertEqual(output, "INCOMING_OK")
         self.assertEqual(captured["args"], ("inv", "recv"))
@@ -5299,6 +5308,7 @@ class InventoryControllerTests(SupplyChainTestCase):
 
         import s3db.inv as inv_module
 
+        s3db = current.s3db
         captured = {}
         custom_rheader = lambda r: "CUSTOM"
         def fake_crud_controller(*args, **kwargs):
@@ -5309,22 +5319,76 @@ class InventoryControllerTests(SupplyChainTestCase):
         orig_controller = getattr(inv_module, "crud_controller", None)
         orig_get_vars = current.request.get_vars
         orig_filter = current.response.s3.filter
+        saved_insertable = s3db.get_config("inv_recv", "insertable")
+        saved_editable = s3db.get_config("inv_recv", "editable")
+        saved_deletable = s3db.get_config("inv_recv", "deletable")
         try:
             inv_module.crud_controller = fake_crud_controller
             current.request.get_vars = Storage(viewing="nonexistent_table.abc")
             current.response.s3.filter = None
 
-            output = current.s3db.inv_incoming(rheader=custom_rheader)
+            output = s3db.inv_incoming(rheader=custom_rheader)
         finally:
             if orig_controller is not None:
                 inv_module.crud_controller = orig_controller
             current.request.get_vars = orig_get_vars
             current.response.s3.filter = orig_filter
+            s3db.configure("inv_recv",
+                           insertable=saved_insertable,
+                           editable=saved_editable,
+                           deletable=saved_deletable,
+                           )
 
         self.assertEqual(output, "SAFE_OK")
         self.assertIs(captured["kwargs"].get("rheader"), custom_rheader)
         self.assertIsNone(captured["filter"])
 
+    # -------------------------------------------------------------------------
+    def testInvIncomingPreventsEditingReceivedShipment(self):
+        """incoming makes inv_recv read-only so a received shipment cannot be edited"""
+
+        from gluon.http import HTTP
+
+        s3db = current.s3db
+
+        origin = self.create_office(name="Incoming Origin")
+        destination = self.create_office(name="Incoming Destination")
+        recv_id = self.create_recv(destination.site_id,
+                                   from_site_id=origin.site_id,
+                                   status=s3db.inv_ship_status["RECEIVED"],
+                                   )
+
+        saved_insertable = s3db.get_config("inv_recv", "insertable")
+        saved_editable = s3db.get_config("inv_recv", "editable")
+        saved_deletable = s3db.get_config("inv_recv", "deletable")
+
+        try:
+            with self.controller("inv",
+                                 function="incoming",
+                                 args=[str(recv_id), "update"],
+                                 ) as controller:
+                try:
+                    output = controller.module["incoming"]()
+                except HTTP as exc:
+                    output = exc
+                insertable = s3db.get_config("inv_recv", "insertable")
+                editable = s3db.get_config("inv_recv", "editable")
+                deletable = s3db.get_config("inv_recv", "deletable")
+        finally:
+            s3db.configure("inv_recv",
+                           insertable=saved_insertable,
+                           editable=saved_editable,
+                           deletable=saved_deletable,
+                           )
+
+        self.assertFalse(insertable)
+        self.assertFalse(editable)
+        self.assertFalse(deletable)
+        if isinstance(output, dict):
+            self.assertNotIn("form", output)
+        else:
+            self.assertIn(output.status, (303, 403, 405))
+            
     # -------------------------------------------------------------------------
     def testReqItemsForInvReturnsEarliestOutstandingItem(self):
         """req_items_for_inv keeps the earliest outstanding request per item"""
