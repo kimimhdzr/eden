@@ -11,7 +11,7 @@ from gluon import HTTP, current
 from gluon.storage import Storage
 
 from unit_tests import run_suite
-from unit_tests.s3db.helpers import SupplyChainTestCase
+from unit_tests.s3db.helpers import ControllerRedirect, SupplyChainTestCase
 
 # The JSON endpoints that answer HTTP 400 when the item ID is missing
 JSON_ENDPOINTS = ("inv_item_quantity",
@@ -54,6 +54,19 @@ class InvControllerExceptTests(SupplyChainTestCase):
                     current.request.args = BrokenArgs()
                     with self.assertRaises(RuntimeError):
                         controller.module[name]()
+
+    # -------------------------------------------------------------------------
+    def testMissingShipmentIdRedirectsToSendList(self):
+        """ A missing shipment ID redirects to inv/send (not a TypeError) """
+
+        # Uses the real redirect(): redirect(f="send") used to raise TypeError
+        for name in ("send_returns", "return_process", "send_cancel"):
+            with self.subTest(controller=name):
+                with self.controller("inv", function=name) as controller:
+                    with self.assertRaises(ControllerRedirect) as redirect:
+                        controller.module[name]()
+                url = str(redirect.exception.url)
+                self.assertTrue(url.endswith("/inv/send"), url)
 
     # -------------------------------------------------------------------------
     def testWarehousePrepWithoutSiteField(self):
