@@ -1964,9 +1964,8 @@ class GIS:
             # Enable C-based speedups available from 1.2.10+
             from shapely import speedups
             speedups.enable()
-        except:
-            current.log.info("S3GIS",
-                             "Upgrade Shapely for Performance enhancements")
+        except (ImportError, AttributeError, RuntimeError) as error:
+            current.log.info("Shapely speedups unavailable: %s" % error)
 
         db = current.db
         s3db = current.s3db
@@ -1974,6 +1973,16 @@ class GIS:
 
         try:
             location_id = int(location)
+        except (TypeError, ValueError):
+            # A non-numeric location is expected to be polygon WKT
+            wkt = location
+            if isinstance(wkt, str) and \
+               (wkt.startswith("POLYGON") or wkt.startswith("MULTIPOLYGON")):
+                lon_min = None
+            else:
+                current.log.error("This isn't a Polygon!")
+                return None
+        else:
             # Check that the location is a polygon
             location = db(locations.id == location_id).select(locations.wkt,
                                                               locations.lon_min,
@@ -1995,13 +2004,8 @@ class GIS:
                 else:
                     current.log.error("Location searched within isn't a Polygon!")
                     return None
-        except: # @ToDo: need specific exception
-            wkt = location
-            if (wkt.startswith("POLYGON") or wkt.startswith("MULTIPOLYGON")):
-                # ok
-                lon_min = None
             else:
-                current.log.error("This isn't a Polygon!")
+                current.log.error("Polygon location not found: %s" % location_id)
                 return None
 
         try:
@@ -3304,15 +3308,15 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             http://wiki.openstreetmap.org/wiki/Osmosis/Polygon_Filter_File_Format
         """
 
+        from shapely.errors import ReadingError
         from shapely.wkt import loads as wkt_loads
 
         try:
             # Enable C-based speedups available from 1.2.10+
             from shapely import speedups
             speedups.enable()
-        except:
-            current.log.info("S3GIS",
-                             "Upgrade Shapely for Performance enhancements")
+        except (ImportError, AttributeError, RuntimeError) as error:
+            current.log.info("Shapely speedups unavailable: %s" % error)
 
         name = feature.name
 
@@ -3327,9 +3331,9 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
 
         try:
             shape = wkt_loads(wkt)
-        except:
+        except (ReadingError, ValueError, TypeError) as exception:
             error = "Invalid WKT: %s" % name
-            current.log.error(error)
+            current.log.error("%s: %s" % (error, exception))
             return error
 
         geom_type = shape.geom_type
@@ -5955,13 +5959,16 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         else:
             wkt = form_vars.get("wkt", None)
             if wkt:
+                from shapely.errors import ShapelyError
+
                 if wkt[0] == "{":
                     # This is a GeoJSON geometry
                     from shapely.geometry import shape as shape_loads
                     try:
-                        js = json.load(wkt)
+                        js = json.loads(wkt)
                         shape = shape_loads(js)
-                    except:
+                    except (ShapelyError, ValueError, TypeError, KeyError, AttributeError) as error:
+                        current.log.error("Invalid GeoJSON geometry: %s" % error)
                         form.errors["wkt"] = current.messages.invalid_wkt
                         return
                     else:
@@ -5969,15 +5976,18 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
                 else:
                     # Assume WKT
                     warning = None
+                    from shapely.errors import ReadingError
                     from shapely.wkt import loads as wkt_loads
                     try:
                         shape = wkt_loads(wkt)
-                    except:
+                    except (ReadingError, ValueError, TypeError) as error:
+                        current.log.warning("Invalid WKT, trying LINESTRING fallback: %s" % error)
                         # Perhaps this is really a LINESTRING (e.g. OSM import of an unclosed Way, some CAP areas)
                         linestring = "LINESTRING%s" % wkt[8:-1]
                         try:
                             shape = wkt_loads(linestring)
-                        except:
+                        except (ReadingError, ValueError, TypeError) as error:
+                            current.log.error("Invalid LINESTRING fallback: %s" % error)
                             form.errors["wkt"] = current.messages.invalid_wkt
                             return
                         else:
@@ -6028,7 +6038,8 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
                         form_vars.lat_min = bounds[1]
                         form_vars.lon_max = bounds[2]
                         form_vars.lat_max = bounds[3]
-                except:
+                except (ShapelyError, ValueError, AttributeError, RuntimeError) as error:
+                    current.log.error("Unable to calculate geometry centroid or bounds: %s" % error)
                     form.errors.gis_feature_type = current.messages.centroid_error
 
             else:
@@ -6107,9 +6118,8 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             # Enable C-based speedups available from 1.2.10+
             from shapely import speedups
             speedups.enable()
-        except:
-            current.log.info("S3GIS",
-                             "Upgrade Shapely for Performance enhancements")
+        except (ImportError, AttributeError, RuntimeError) as error:
+            current.log.info("Shapely speedups unavailable: %s" % error)
 
         table = current.s3db.gis_location
         in_bbox = current.gis.query_features_by_bbox(*shape.bounds)
@@ -6225,22 +6235,21 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         """
 
         from shapely.geometry import Point, LineString, Polygon, MultiPolygon
+        from shapely.errors import ReadingError
         from shapely.wkt import loads as wkt_loads
 
         try:
             # Enable C-based speedups available from 1.2.10+
             from shapely import speedups
             speedups.enable()
-        except:
-            current.log.info("S3GIS",
-                             "Upgrade Shapely for Performance enhancements")
+        except (ImportError, AttributeError, RuntimeError) as error:
+            current.log.info("Shapely speedups unavailable: %s" % error)
 
         try:
             shape = wkt_loads(wkt)
-        except:
-            wkt = wkt[10] if wkt else wkt
-            current.log.error("Invalid Shape: %s" % wkt)
-            return None
+        except (ReadingError, ValueError, TypeError) as error:
+            current.log.error("Invalid Shape: %s" % error)
+            return None 
 
         settings = current.deployment_settings
 
@@ -6294,7 +6303,7 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
 
         # Output
         if output == "wkt":
-            output = shape.to_wkt()
+            output = shape.wkt
         elif output == "geojson":
             from ...geojson import dumps
             # Compact Encoding
