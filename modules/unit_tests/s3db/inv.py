@@ -3312,7 +3312,7 @@ class InventoryHeaderTests(SupplyChainTestCase):
             response_s3.rfooter = saved_footer
             settings.inv.document_filing = saved_docs
 
-        self.assertIn(("Documents", "document"), [(str(label), component) for label, component in captured_tabs])
+        self.assertIn(("Documents", "document"), [(str(tab[0]), tab[1]) for tab in captured_tabs])
         self.assertIn("This shipment contains 2 items", str(rheader))
         self.assertEqual(inv_recv_rheader(Storage(representation="json",
                                                  name="recv",
@@ -5258,6 +5258,248 @@ class InventoryControllerTests(SupplyChainTestCase):
 
         self.assertEqual(incoming_output, "INCOMING")
         self.assertEqual(match_output, "MATCH")
+
+    # -------------------------------------------------------------------------
+    def testInvIncomingDelegatesToRecvController(self):
+        """s3db.inv_incoming is exported and delegates to the inv/recv controller"""
+
+        import s3db.inv as inv_module
+
+        s3db = current.s3db
+        self.assertTrue(callable(s3db.inv_incoming))
+
+        captured = {}
+        def fake_crud_controller(*args, **kwargs):
+            captured["args"] = args
+            captured["kwargs"] = kwargs
+            return "INCOMING_OK"
+
+        orig_controller = getattr(inv_module, "crud_controller", None)
+        orig_get_vars = current.request.get_vars
+        orig_filter = current.response.s3.filter
+        saved_configs = {
+            tablename: (s3db.get_config(tablename, "insertable"),
+                        s3db.get_config(tablename, "editable"),
+                        s3db.get_config(tablename, "deletable"),
+                        )
+            for tablename in ("inv_recv", "inv_track_item")
+        }
+        try:
+            inv_module.crud_controller = fake_crud_controller
+            current.request.get_vars = Storage()
+            current.response.s3.filter = None
+
+            output = s3db.inv_incoming()
+        finally:
+            if orig_controller is not None:
+                inv_module.crud_controller = orig_controller
+            current.request.get_vars = orig_get_vars
+            current.response.s3.filter = orig_filter
+            for tablename, (ins, ed, dele) in saved_configs.items():
+                s3db.configure(tablename,
+                               insertable=ins,
+                               editable=ed,
+                               deletable=dele,
+                               )
+
+        self.assertEqual(output, "INCOMING_OK")
+        self.assertEqual(captured["args"], ("inv", "recv"))
+        self.assertIs(captured["kwargs"].get("rheader"),
+                      inv_module.inv_recv_rheader)
+
+    # -------------------------------------------------------------------------
+    def testInvIncomingHandlesInvalidViewingAndCustomRheader(self):
+        """s3db.inv_incoming ignores malformed viewing params and respects rheader"""
+
+        import s3db.inv as inv_module
+
+        s3db = current.s3db
+        captured = {}
+        custom_rheader = lambda r: "CUSTOM"
+        def fake_crud_controller(*args, **kwargs):
+            captured["kwargs"] = kwargs
+            captured["filter"] = current.response.s3.filter
+            return "SAFE_OK"
+
+        orig_controller = getattr(inv_module, "crud_controller", None)
+        orig_get_vars = current.request.get_vars
+        orig_filter = current.response.s3.filter
+        saved_configs = {
+            tablename: (s3db.get_config(tablename, "insertable"),
+                        s3db.get_config(tablename, "editable"),
+                        s3db.get_config(tablename, "deletable"),
+                        )
+            for tablename in ("inv_recv", "inv_track_item")
+        }
+        try:
+            inv_module.crud_controller = fake_crud_controller
+            current.request.get_vars = Storage(viewing="nonexistent_table.abc")
+            current.response.s3.filter = None
+
+            output = s3db.inv_incoming(rheader=custom_rheader)
+        finally:
+            if orig_controller is not None:
+                inv_module.crud_controller = orig_controller
+            current.request.get_vars = orig_get_vars
+            current.response.s3.filter = orig_filter
+            for tablename, (ins, ed, dele) in saved_configs.items():
+                s3db.configure(tablename,
+                               insertable=ins,
+                               editable=ed,
+                               deletable=dele,
+                               )
+
+        self.assertEqual(output, "SAFE_OK")
+        self.assertIs(captured["kwargs"].get("rheader"), custom_rheader)
+        self.assertIsNone(captured["filter"])
+
+# -------------------------------------------------------------------------
+    def testInvIncomingPreventsEditingReceivedShipment(self):
+        """incoming makes inv_recv and inv_track_item read-only for received shipments"""
+
+        from gluon.http import HTTP
+
+        s3db = current.s3db
+
+        origin = self.create_office(name="Incoming Origin")
+        destination = self.create_office(name="Incoming Destination")
+        recv_id = self.create_recv(destination.site_id,
+                                   from_site_id=origin.site_id,
+                                   status=s3db.inv_ship_status["RECEIVED"],
+                                   )
+        item_id = self.create_supply_item(name="Incoming Locked Item")
+        item_pack_id = self.create_item_pack(item_id)
+        track_item_id = self.create_track_item(item_id,
+                                               item_pack_id,
+                                               quantity=5,
+                                               recv_id=recv_id,
+                                               )
+
+        saved_configs = {
+            tablename: (s3db.get_config(tablename, "insertable"),
+                        s3db.get_config(tablename, "editable"),
+                        s3db.get_config(tablename, "deletable"),
+                        )
+            for tablename in ("inv_recv", "inv_track_item")
+        }
+        orig_method = current.request.env.get("request_method")
+        orig_extension = current.request.extension
+
+        routes = ([str(recv_id), "update"],
+                  [str(recv_id), "track_item", str(track_item_id), "update"],
+                  [str(recv_id), "track_item", "create"],
+                  )
+        results = []
+
+        try:
+            for args in routes:
+                with self.controller("inv",
+                                     function="incoming",
+                                     args=args,
+                                     ) as controller:
+                    current.request.env.request_method = "GET"
+                    current.request.extension = "html"
+                    try:
+                        output = controller.module["incoming"]()
+                    except HTTP as exc:
+                        output = exc
+                    results.append((args,
+                                    output,
+                                    s3db.get_config("inv_recv", "insertable"),
+                                    s3db.get_config("inv_recv", "editable"),
+                                    s3db.get_config("inv_recv", "deletable"),
+                                    s3db.get_config("inv_track_item", "insertable"),
+                                    s3db.get_config("inv_track_item", "editable"),
+                                    s3db.get_config("inv_track_item", "deletable"),
+                                    ))
+        finally:
+            current.request.env.request_method = orig_method
+            current.request.extension = orig_extension
+            for tablename, (ins, ed, dele) in saved_configs.items():
+                s3db.configure(tablename,
+                               insertable=ins,
+                               editable=ed,
+                               deletable=dele,
+                               )
+
+        for args, output, r_ins, r_ed, r_del, t_ins, t_ed, t_del in results:
+            self.assertFalse(r_ins, msg="inv_recv insertable for %s" % (args,))
+            self.assertFalse(r_ed, msg="inv_recv editable for %s" % (args,))
+            self.assertFalse(r_del, msg="inv_recv deletable for %s" % (args,))
+            self.assertFalse(t_ins, msg="inv_track_item insertable for %s" % (args,))
+            self.assertFalse(t_ed, msg="inv_track_item editable for %s" % (args,))
+            self.assertFalse(t_del, msg="inv_track_item deletable for %s" % (args,))
+            if isinstance(output, dict):
+                self.assertFalse(output.get("form"),
+                                 msg="unexpected edit form for %s" % (args,))
+            else:
+                status_code = int(str(output.status).split()[0])
+                self.assertIn(status_code, (303, 403, 405),
+                              msg="unexpected HTTP status %s for %s" % (output.status, args))
+
+    # -------------------------------------------------------------------------
+    def testInvIncomingFiltersByViewingWarehouse(self):
+        """incoming with a valid viewing param lists only the chosen warehouse's shipments"""
+
+        db = current.db
+        s3db = current.s3db
+
+        wh1_id = self.create_warehouse(name="Incoming Warehouse A")
+        wh2_id = self.create_warehouse(name="Incoming Warehouse B")
+
+        wh_table = s3db.inv_warehouse
+        wh1_site_id = db(wh_table.id == wh1_id).select(wh_table.site_id,
+                                                       limitby=(0, 1),
+                                                       ).first().site_id
+        wh2_site_id = db(wh_table.id == wh2_id).select(wh_table.site_id,
+                                                       limitby=(0, 1),
+                                                       ).first().site_id
+
+        recv1_id = self.create_recv(wh1_site_id, recv_ref="RECV-WH-A")
+        recv2_id = self.create_recv(wh2_site_id, recv_ref="RECV-WH-B")
+
+        saved_configs = {
+            tablename: (s3db.get_config(tablename, "insertable"),
+                        s3db.get_config(tablename, "editable"),
+                        s3db.get_config(tablename, "deletable"),
+                        )
+            for tablename in ("inv_recv", "inv_track_item")
+        }
+        orig_method = current.request.env.get("request_method")
+        orig_extension = current.request.extension
+        orig_user = current.auth.user
+
+        try:
+            with self.controller("inv",
+                                 function="incoming",
+                                 query_vars={"viewing": "inv_warehouse.%s" % wh1_id},
+                                 ) as controller:
+                current.request.env.request_method = "GET"
+                current.request.extension = "html"
+                current.auth.user = Storage(id=1, pe_id=None)
+                output = controller.module["incoming"]()
+                applied_filter = current.response.s3.filter
+        finally:
+            current.request.env.request_method = orig_method
+            current.request.extension = orig_extension
+            current.auth.user = orig_user
+            for tablename, (ins, ed, dele) in saved_configs.items():
+                s3db.configure(tablename,
+                               insertable=ins,
+                               editable=ed,
+                               deletable=dele,
+                               )
+
+        self.assertIsNotNone(applied_filter)
+        rtable = s3db.inv_recv
+        matched_ids = [row.id for row in db(
+            applied_filter & rtable.id.belongs((recv1_id, recv2_id))
+        ).select(rtable.id)]
+        self.assertEqual(matched_ids, [recv1_id])
+
+        rendered = str(output.get("items", "")) if isinstance(output, dict) else str(output)
+        self.assertIn("RECV-WH-A", rendered)
+        self.assertNotIn("RECV-WH-B", rendered)
 
     # -------------------------------------------------------------------------
     def testReqItemsForInvReturnsEarliestOutstandingItem(self):

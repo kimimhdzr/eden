@@ -31,6 +31,7 @@ __all__ = ("InvWarehouseModel",
            "InventoryTrackingModel",
            "InventoryAdjustModel",
            "inv_adj_rheader",
+           "inv_incoming",
            "inv_item_total_weight",
            "inv_item_total_volume",
            "inv_recv_crud_strings",
@@ -3668,7 +3669,7 @@ def inv_recv_rheader(r):
             s3db = current.s3db
             settings = current.deployment_settings
 
-            tabs = [(T("Edit Details"), None),
+            tabs = [(T("Edit Details"), None, {"native": True}),
                     (T("Items"), "track_item"),
                     ]
             if settings.get_inv_document_filing():
@@ -5162,5 +5163,59 @@ class inv_InvItemRepresent(S3Represent):
                 append(string)
                 append(" - ")
         return TAG[""](items[:-1])
+
+# =============================================================================
+def inv_incoming(rheader=None):
+    """
+        Incoming Shipments controller for Sites
+
+        Used from site controllers (inv, cr, hms, org, transport) and
+        Requests rheader when viewing Transport Status.
+
+        Args:
+            rheader: optional module-specific rheader callable
+    """
+
+    db = current.db
+    s3db = current.s3db
+    request = current.request
+    s3 = current.response.s3
+
+    inv_recv_crud_strings()
+
+    viewing = request.get_vars.get("viewing")
+    if viewing and "." in viewing:
+        tablename, record_id = viewing.split(".", 1)
+        table = s3db.table(tablename)
+        if table is not None and "site_id" in table.fields:
+            try:
+                record_id = int(record_id)
+            except (TypeError, ValueError):
+                record_id = None
+            if record_id is not None:
+                row = db(table.id == record_id).select(table.site_id,
+                                                    limitby = (0, 1),
+                                                    ).first()
+                if row and row.site_id:
+                    rtable = s3db.inv_recv
+                    query = (rtable.site_id == row.site_id)
+                    if s3.filter:
+                        s3.filter &= query
+                    else:
+                        s3.filter = query
+
+    for tablename in ("inv_recv", "inv_track_item"):
+        s3db.configure(tablename,
+                       insertable = False,
+                       editable = False,
+                       deletable = False,
+                       )
+    
+    if rheader is None:
+        rheader = inv_recv_rheader
+
+    return crud_controller("inv", "recv",
+                        rheader = rheader,
+                        )
 
 # END =========================================================================
