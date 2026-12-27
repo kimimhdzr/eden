@@ -21,12 +21,6 @@ def well():
     return crud_controller()
 
 # -----------------------------------------------------------------------------
-def debris_basin():
-    """ Debris Basins, RESTful controller """
-
-    return crud_controller()
-
-# -----------------------------------------------------------------------------
 def gauge():
     """ Flood Gauges, RESTful controller """
 

@@ -35,7 +35,7 @@ from gluon.fileutils import parse_version
 class UpdateCheck:
 
     # This is the current version of requirements
-    REQUIREMENTS = 7
+    REQUIREMENTS = 8
 
     # This is the required version of models/000_config.py
     CONFIG = 1
