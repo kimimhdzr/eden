@@ -364,7 +364,11 @@ class GIS:
             # Unzip
             fp = BytesIO(file)
             import zipfile
-            myfile = zipfile.ZipFile(fp)
+            try:
+                myfile = zipfile.ZipFile(fp)
+            except zipfile.BadZipFile as error:
+                current.log.error("S3GIS: Cannot open KMZ %s: %s" % (url, error))
+                return ""
             files = myfile.infolist()
             main = None
             candidates = []
