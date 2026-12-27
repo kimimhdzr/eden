@@ -35,7 +35,6 @@ import sys
 from collections import OrderedDict
 from http import cookies as Cookie
 from io import BytesIO, StringIO
-from lxml import etree
 from urllib.error import HTTPError, URLError
 
 from gluon import current, redirect, HTTP, URL, IS_EMPTY_OR, IS_IN_SET
@@ -47,8 +46,6 @@ from gluon.storage import Storage
 from s3dal import Rows
 
 from ..tools import JSONSEPARATORS, S3Trackable, s3_str
-
-KML_NAMESPACE = "http://earth.google.com/kml/2.2"
 
 # Map WKT types to db types
 GEOM_TYPES = {"point": 1,
@@ -231,7 +228,7 @@ class GIS:
         """
             Download a KML file:
                 - unzip it if-required
-                - follow NetworkLinks recursively if-required
+                - NetworkLinks are not followed (logged as a warning)
 
             Save the file to the /uploads folder
 
@@ -311,7 +308,7 @@ class GIS:
         """
             Fetch a KML file:
                 - unzip it if-required
-                - follow NetworkLinks recursively if-required
+                - NetworkLinks are not followed (logged as a warning)
             Designed as a helper function for download_kml()
 
             Returns:
@@ -421,30 +418,11 @@ class GIS:
             file = myfile.read(main)
             myfile.close()
 
-        # Keep the raw bytes for lxml (which rejects text with an XML
-        # encoding declaration), and use the decoded text for searching
-        # and rewriting
-        data = file
-        file = data.decode("utf-8", "replace")
+        file = file.decode("utf-8", "replace")
 
-        # Check for NetworkLink
         if "<NetworkLink>" in file:
-            try:
-                # Remove extraneous whitespace
-                parser = etree.XMLParser(recover=True, remove_blank_text=True)
-                tree = etree.XML(data, parser)
-                # Find contents of href tag (must be a better way?)
-                url = ""
-                for element in tree.iter():
-                    if element.tag == "{%s}href" % KML_NAMESPACE:
-                        url = element.text
-                if url:
-                    # Follow NetworkLink (synchronously)
-                    warning2 = self.fetch_kml(url, filepath, session_id_name, session_id)
-                    warning += warning2
-            except (etree.XMLSyntaxError,):
-                e = sys.exc_info()[1]
-                warning += "<ParseError>%s %s</ParseError>" % (e.line, e.errormsg)
+            # Linked files were downloaded but then overwritten by this file, so don't follow them
+            current.log.warning("S3GIS: NetworkLink in %s not followed" % url)
 
         # Check for Overlays
         if "<GroundOverlay>" in file:
