@@ -161,8 +161,12 @@ class FetchKMLTests(unittest.TestCase):
                                       "session_id_eden",
                                       "1",
                                       )
-        with open(self.filepath, encoding="utf-8") as f:
-            output = f.read()
+        if os.path.exists(self.filepath):
+            with open(self.filepath, encoding="utf-8") as f:
+                output = f.read()
+        else:
+            # Nothing was written
+            output = None
         return warning, output, fetch
 
     # -------------------------------------------------------------------------
@@ -209,19 +213,59 @@ class FetchKMLTests(unittest.TestCase):
             self.assertEqual(f.read(), b"\x89PNG")
 
     # -------------------------------------------------------------------------
+    def testUnsafeKMZEntry(self):
+        """ A KMZ entry with ../ in its path is never written outside the cache """
+
+        import zipfile
+        buffer = BytesIO()
+        with zipfile.ZipFile(buffer, "w") as kmz:
+            kmz.writestr("doc.kml", self.KML)
+            kmz.writestr("../unsafe.txt", b"unsafe")
+
+        with mock.patch.object(current.log, "warning") as warning_log:
+            warning, output, fetch = self.fetch_kml(buffer.getvalue())
+
+        # static/cache exists (it holds the kml cache folder), so this
+        # would be written if the entry were not skipped
+        unsafe = os.path.join(current.request.folder,
+                              "static", "cache", "unsafe.txt")
+        self.assertFalse(os.path.exists(unsafe))
+        self.assertTrue(warning_log.called)
+        self.assertIn("../unsafe.txt", warning_log.call_args[0][0])
+        # The main KML is still processed
+        self.assertIn("<name>Caf\u00e9</name>", output)
+
+    # -------------------------------------------------------------------------
+    def testDamagedKMZ(self):
+        """ A damaged KMZ logs an error and does not raise """
+
+        damaged = b"PK\x03\x04 this is not really a zip file"
+
+        with mock.patch.object(current.log, "error") as error_log:
+            warning, output, fetch = self.fetch_kml(damaged)
+
+        self.assertEqual(warning, "")
+        self.assertIsNone(output)
+        self.assertTrue(error_log.called)
+        self.assertIn("Cannot open KMZ", error_log.call_args[0][0])
+
+    # -------------------------------------------------------------------------
     def testNetworkLink(self):
-        """ A NetworkLink is followed (KML with an XML encoding declaration) """
+        """ A NetworkLink is not followed, only logged """
 
         link = b"""<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://earth.google.com/kml/2.2">
 <NetworkLink><Link><href>https://example.org/linked.kml</href></Link></NetworkLink>
 </kml>"""
 
-        warning, output, fetch = self.fetch_kml(link, self.KML)
+        with mock.patch.object(current.log, "warning") as warning_log:
+            warning, output, fetch = self.fetch_kml(link, self.KML)
 
-        self.assertEqual(fetch.call_count, 2)
-        self.assertEqual(fetch.call_args_list[1][0][0], "https://example.org/linked.kml")
-        self.assertNotIn("ParseError", warning)
+        # Only the original file is downloaded
+        self.assertEqual(fetch.call_count, 1)
+        self.assertTrue(warning_log.called)
+        self.assertIn("NetworkLink", warning_log.call_args[0][0])
+        self.assertIn("<NetworkLink>", output)
 
 # =============================================================================
 class ImportAdminAreasTests(unittest.TestCase):
