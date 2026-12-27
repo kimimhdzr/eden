@@ -393,6 +393,10 @@ class GIS:
             for _file in files:
                 filename = _file.filename
                 if filename != main:
+                    if ".." in filename.split("/"):
+                        # Never write outside the cache folder
+                        current.log.warning("S3GIS: Skipping unsafe KMZ entry %s" % filename)
+                        continue
                     if "/" in filename:
                         _filename = filename.split("/")
                         dir = os.path.join(path, _filename[0])
