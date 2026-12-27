@@ -34,7 +34,7 @@ import sys
 
 from collections import OrderedDict
 from http import cookies as Cookie
-from io import StringIO
+from io import BytesIO, StringIO
 from lxml import etree
 from urllib.error import HTTPError, URLError
 
@@ -355,10 +355,14 @@ class GIS:
                 warning = "URLError"
                 return warning
 
+        # fetch() returns bytes in Python 3
+        if isinstance(file, str):
+            file = file.encode("utf-8")
+
         filenames = []
-        if file[:2] == "PK":
+        if file[:2] == b"PK":
             # Unzip
-            fp = StringIO(file)
+            fp = BytesIO(file)
             import zipfile
             myfile = zipfile.ZipFile(fp)
             files = myfile.infolist()
@@ -409,12 +413,18 @@ class GIS:
             file = myfile.read(main)
             myfile.close()
 
+        # Keep the raw bytes for lxml (which rejects text with an XML
+        # encoding declaration), and use the decoded text for searching
+        # and rewriting
+        data = file
+        file = data.decode("utf-8", "replace")
+
         # Check for NetworkLink
         if "<NetworkLink>" in file:
             try:
                 # Remove extraneous whitespace
                 parser = etree.XMLParser(recover=True, remove_blank_text=True)
-                tree = etree.XML(file, parser)
+                tree = etree.XML(data, parser)
                 # Find contents of href tag (must be a better way?)
                 url = ""
                 for element in tree.iter():
@@ -443,7 +453,7 @@ class GIS:
             file = file.replace(filename, replace)
 
         # Write main file to cache
-        f = open(filepath, "w")
+        f = open(filepath, "w", encoding="utf-8")
         f.write(file)
         f.close()
 
