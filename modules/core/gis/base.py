@@ -488,13 +488,13 @@ class GIS:
         if geocoder == "nominatim":
             g = geocoders.Nominatim(user_agent = "Sahana Eden")
         elif geocoder == "geonames":
-            username = settings.get_gis_api_google()
+            username = settings.get_gis_geonames_username()
             if not username:
                 current.log.error("Geocoder: No Username defined for GeoNames")
                 return "No Username"
             g = geocoders.GeoNames(username = username)
         elif geocoder == "google":
-            api_key = settings.get_gis_geonames_username()
+            api_key = settings.get_gis_api_google()
             if not api_key:
                 current.log.error("Geocoder: No API Key defined for Google")
                 return "No API Key"
