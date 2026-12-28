@@ -4275,9 +4275,9 @@ class InventoryControllerTests(SupplyChainTestCase):
                     globals_["redirect"] = saved_redirect
             recv_cancel_url = str(redirect.exception.url)
 
-        self.assertEqual(send_returns_url, "send")
-        self.assertEqual(return_process_url, "send")
-        self.assertEqual(send_cancel_url, "send")
+        self.assertIn("/inv/send", send_returns_url)
+        self.assertIn("/inv/send", return_process_url)
+        self.assertIn("/inv/send", send_cancel_url)
         self.assertIn("/inv/recv", recv_process_url)
         self.assertIn("/inv/recv", recv_cancel_url)
 
