@@ -819,11 +819,152 @@ class NoGisConfigTests(unittest.TestCase):
         self.assertTrue("Map cannot display without GIS config!" in s3_str(xml))
 
 # =============================================================================
+class GeometryValidationTests(unittest.TestCase):
+    """ Regression tests for GIS geometry validation and output """
+
+    def testValidGeoJSON(self):
+        form = Storage(vars=Storage(wkt='{"type":"Point","coordinates":[80,6]}'),
+                       errors=Storage())
+
+        current.gis.wkt_centroid(form)
+
+        self.assertFalse(form.errors)
+        self.assertEqual(form.vars.wkt, "POINT (80 6)")
+        self.assertEqual((form.vars.lon, form.vars.lat), (80, 6))
+
+    def testUnknownGeoJSONType(self):
+        form = Storage(vars=Storage(wkt='{"type":"Blob","coordinates":[]}'),
+                       errors=Storage())
+
+        current.gis.wkt_centroid(form)
+
+        self.assertEqual(form.errors.wkt, current.messages.invalid_wkt)
+
+    def testEmptyPolygon(self):
+        form = Storage(vars=Storage(wkt="POLYGON EMPTY"), errors=Storage())
+
+        current.gis.wkt_centroid(form)
+
+        self.assertEqual(form.errors.gis_feature_type, current.messages.centroid_error)
+
+    def testInvalidWKT(self):
+        form = Storage(vars=Storage(wkt="Not WKT"), errors=Storage())
+
+        current.gis.wkt_centroid(form)
+
+        self.assertEqual(form.errors.wkt, current.messages.invalid_wkt)
+
+    def testMissingPolygonLocation(self):
+        table = current.s3db.gis_location
+        location_id = -1
+        while current.db(table.id == location_id).count():
+            location_id -= 1
+
+        self.assertIsNone(current.gis.get_features_in_polygon(location_id))
+
+    def testSimplifyWKTOutput(self):
+        wkt = current.gis.simplify("POINT (80 6)", tolerance=0, precision=4)
+
+        self.assertEqual(wkt, "POINT (80 6)")
+
+# =============================================================================
+class GetParentCountryTests(unittest.TestCase):
+    """ get_parent_country tests (issue #3: bare excepts removed) """
+
+    # -------------------------------------------------------------------------
+    @classmethod
+    def setUpClass(cls):
+
+        current.auth.override = True
+
+        s3db = current.s3db
+        gis = current.gis
+        table = s3db.gis_location
+
+        # A country with an ISO2 code and one without
+        cls.L0_id = table.insert(name = "Test Country With Code",
+                                 level = "L0",
+                                 )
+        gis.update_location_tree({"id": cls.L0_id})
+        s3db.gis_location_tag.insert(location_id = cls.L0_id,
+                                     tag = "ISO2",
+                                     value = "QX",
+                                     )
+        cls.L0_nocode_id = table.insert(name = "Test Country Without Code",
+                                        level = "L0",
+                                        )
+        gis.update_location_tree({"id": cls.L0_nocode_id})
+
+        # A province inside the coded country
+        cls.L1_id = table.insert(name = "Test Province",
+                                 level = "L1",
+                                 parent = cls.L0_id,
+                                 )
+        gis.update_location_tree({"id": cls.L1_id})
+
+        cls.table = table
+
+    @classmethod
+    def tearDownClass(cls):
+        current.auth.override = False
+        current.db.rollback()
+
+    # -------------------------------------------------------------------------
+    def testByID(self):
+        """ A location ID returns the ID of its country """
+
+        gis = current.gis
+        self.assertEqual(gis.get_parent_country(self.L1_id), self.L0_id)
+        self.assertEqual(gis.get_parent_country(self.L0_id), self.L0_id)
+
+    def testByRecord(self):
+        """ A location record (as passed by org.py and s3db/gis.py) gives the same result """
+
+        table = self.table
+        row = current.db(table.id == self.L1_id).select(table.id,
+                                                        table.path,
+                                                        table.level,
+                                                        limitby = (0, 1),
+                                                        ).first()
+        self.assertEqual(current.gis.get_parent_country(row), self.L0_id)
+
+    def testCode(self):
+        """ key_type="code" returns the ISO2 tag for a country and its children """
+
+        gis = current.gis
+        self.assertEqual(gis.get_parent_country(self.L0_id, key_type="code"), "QX")
+        self.assertEqual(gis.get_parent_country(self.L1_id, key_type="code"), "QX")
+
+    def testCodeMissing(self):
+        """ key_type="code" returns None (no crash) when a country has no ISO2 tag """
+
+        self.assertIsNone(current.gis.get_parent_country(self.L0_nocode_id,
+                                                         key_type="code"))
+
+    def testCodeMissingIsLogged(self):
+        """ A country without an ISO2 tag is logged, not ignored silently """
+
+        log = current.log
+        saved_warning = log.warning
+        warnings = []
+        log.warning = lambda message, value=None: warnings.append((message, value))
+        try:
+            current.gis.get_parent_country(self.L0_nocode_id, key_type="code")
+        finally:
+            log.warning = saved_warning
+
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("ISO2", warnings[0][0])
+        self.assertEqual(warnings[0][1], self.L0_nocode_id)
+
+# =============================================================================
 if __name__ == "__main__":
 
     run_suite(
         LocationTreeTests,
         NoGisConfigTests,
+        GeometryValidationTests,
+        GetParentCountryTests,
         )
 
 # END ========================================================================

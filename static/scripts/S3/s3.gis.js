@@ -4686,11 +4686,6 @@ S3.gis.yx = [
             addWMSGetFeatureInfoControl(map);
         }
 
-        // OpenStreetMap Editor
-        if (i18n.gis_potlatch) {
-            addPotlatchButton(toolbar);
-        }
-
         // Google Streetview
         if (options.Google && options.Google.StreetviewButton) {
             addGoogleStreetviewControl(toolbar);
@@ -5705,35 +5700,6 @@ S3.gis.yx = [
     var rgb2hex = function(r, g, b) {
 
         return Number(0x1000000 + Math.round(r)*0x10000 + Math.round(g)*0x100 + Math.round(b)).toString(16).substring(1);
-    };
-
-    /**
-     * Potlatch button for editing OpenStreetMap
-     * @ToDo: Select a Polygon for editing rather than the whole Viewport
-     */
-    var addPotlatchButton = function(toolbar) {
-
-        var map = toolbar.map;
-        // Toolbar Button
-        var potlatchButton = new Ext.Button({
-            iconCls: 'potlatch',
-            tooltip: i18n.gis_potlatch,
-            handler: function() {
-                // Read current settings from map
-                var zoom_current = map.getZoom();
-                if (zoom_current < 14) {
-                    alert(i18n.gis_osm_zoom_closer);
-                } else {
-                    var lonlat = map.getCenter();
-                    // Convert back to LonLat for saving
-                    lonlat.transform(map.getProjectionObject(), proj4326);
-                    var url = S3.Ap.concat('/gis/potlatch2/potlatch2.html') + '?lat=' + lonlat.lat + '&lon=' + lonlat.lon + '&zoom=' + zoom_current;
-                    window.open(url);
-                }
-            }
-        });
-        toolbar.addSeparator();
-        toolbar.addButton(potlatchButton);
     };
 
     /**

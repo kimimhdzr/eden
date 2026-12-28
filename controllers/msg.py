@@ -95,7 +95,8 @@ def mark_sender():
 
     try:
         mid = request.args[0]
-    except:
+    except IndexError:
+        current.log.warning("msg/mark_sender: no message ID in request args")
         raise SyntaxError
 
     mtable = s3db.msg_message
@@ -490,8 +491,8 @@ def tropo():
             # Clear the Scratchpad
             db(query).delete()
             return t.RenderJson()
-        except:
-            # This is an Inbound message
+        except (AttributeError, KeyError, TypeError):
+            # No row_id parameter => this is an Inbound message
             try:
                 message = s.initialText
                 # This is an SMS/IM
@@ -500,8 +501,10 @@ def tropo():
                 recipient = s.to["id"]
                 try:
                     fromaddress = s.fromaddress["id"]
-                except:
-                    # SyntaxError: s.from => invalid syntax (why!?)
+                except (AttributeError, KeyError, TypeError):
+                    # No sender address in the session
+                    # (Tropo's "from" key is stored as s.fromaddress,
+                    #  since s.from would be invalid syntax)
                     fromaddress = ""
                 # @ToDo: Update to new model
                 #s3db.msg_log.insert(uuid=uuid, fromaddress=fromaddress,
@@ -511,13 +514,17 @@ def tropo():
                 reply = msg.parse_message(message)
                 t.say([reply])
                 return t.RenderJson()
-            except:
+            except (AttributeError, KeyError, TypeError) as e:
                 # This is a Voice call
                 # - we can't handle these yet
+                current.log.warning("msg/tropo: unsupported inbound session (voice call?)", e)
                 raise HTTP(501)
-    except:
-        # GET request or some random POST
-        pass
+    except HTTP:
+        # Let deliberate HTTP responses (e.g. the 501 above) through
+        raise
+    except Exception as e:
+        # GET request, malformed POST, or a failure while processing
+        current.log.error("msg/tropo: could not process request", e)
 
 # =============================================================================
 @auth.requires_membership(1)
@@ -813,8 +820,8 @@ def rss_channel():
     def status_represent(v):
         try:
             v = int(v)
-        except:
-            # Text
+        except (TypeError, ValueError):
+            # Text (not an error: status is stored as free text)
             return v
         return "There have been no new entries for %s requests" % v
 

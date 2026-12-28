@@ -34,8 +34,7 @@ import sys
 
 from collections import OrderedDict
 from http import cookies as Cookie
-from io import StringIO
-from lxml import etree
+from io import BytesIO, StringIO
 from urllib.error import HTTPError, URLError
 
 from gluon import current, redirect, HTTP, URL, IS_EMPTY_OR, IS_IN_SET
@@ -47,8 +46,6 @@ from gluon.storage import Storage
 from s3dal import Rows
 
 from ..tools import JSONSEPARATORS, S3Trackable, s3_str
-
-KML_NAMESPACE = "http://earth.google.com/kml/2.2"
 
 # Map WKT types to db types
 GEOM_TYPES = {"point": 1,
@@ -231,7 +228,7 @@ class GIS:
         """
             Download a KML file:
                 - unzip it if-required
-                - follow NetworkLinks recursively if-required
+                - NetworkLinks are not followed (logged as a warning)
 
             Save the file to the /uploads folder
 
@@ -311,7 +308,7 @@ class GIS:
         """
             Fetch a KML file:
                 - unzip it if-required
-                - follow NetworkLinks recursively if-required
+                - NetworkLinks are not followed (logged as a warning)
             Designed as a helper function for download_kml()
 
             Returns:
@@ -355,12 +352,20 @@ class GIS:
                 warning = "URLError"
                 return warning
 
+        # fetch() returns bytes in Python 3
+        if isinstance(file, str):
+            file = file.encode("utf-8")
+
         filenames = []
-        if file[:2] == "PK":
+        if file[:2] == b"PK":
             # Unzip
-            fp = StringIO(file)
+            fp = BytesIO(file)
             import zipfile
-            myfile = zipfile.ZipFile(fp)
+            try:
+                myfile = zipfile.ZipFile(fp)
+            except zipfile.BadZipFile as error:
+                current.log.error("S3GIS: Cannot open KMZ %s: %s" % (url, error))
+                return ""
             files = myfile.infolist()
             main = None
             candidates = []
@@ -385,6 +390,10 @@ class GIS:
             for _file in files:
                 filename = _file.filename
                 if filename != main:
+                    if ".." in filename.split("/"):
+                        # Never write outside the cache folder
+                        current.log.warning("S3GIS: Skipping unsafe KMZ entry %s" % filename)
+                        continue
                     if "/" in filename:
                         _filename = filename.split("/")
                         dir = os.path.join(path, _filename[0])
@@ -396,9 +405,9 @@ class GIS:
 
                     try:
                         f = open(_filepath, "wb")
-                    except:
-                        # Trying to write the Folder
-                        pass
+                    except OSError:
+                        # Trying to write the Folder (directory entry in the KMZ)
+                        current.log.debug("S3GIS: Skipping KMZ entry %s (cannot open for writing)" % filename)
                     else:
                         filenames.append(filename)
                         __file = myfile.read(filename)
@@ -409,24 +418,11 @@ class GIS:
             file = myfile.read(main)
             myfile.close()
 
-        # Check for NetworkLink
+        file = file.decode("utf-8", "replace")
+
         if "<NetworkLink>" in file:
-            try:
-                # Remove extraneous whitespace
-                parser = etree.XMLParser(recover=True, remove_blank_text=True)
-                tree = etree.XML(file, parser)
-                # Find contents of href tag (must be a better way?)
-                url = ""
-                for element in tree.iter():
-                    if element.tag == "{%s}href" % KML_NAMESPACE:
-                        url = element.text
-                if url:
-                    # Follow NetworkLink (synchronously)
-                    warning2 = self.fetch_kml(url, filepath, session_id_name, session_id)
-                    warning += warning2
-            except (etree.XMLSyntaxError,):
-                e = sys.exc_info()[1]
-                warning += "<ParseError>%s %s</ParseError>" % (e.line, e.errormsg)
+            # Linked files were downloaded but then overwritten by this file, so don't follow them
+            current.log.warning("S3GIS: NetworkLink in %s not followed" % url)
 
         # Check for Overlays
         if "<GroundOverlay>" in file:
@@ -443,7 +439,7 @@ class GIS:
             file = file.replace(filename, replace)
 
         # Write main file to cache
-        f = open(filepath, "w")
+        f = open(filepath, "w", encoding="utf-8")
         f.write(file)
         f.close()
 
@@ -466,6 +462,7 @@ class GIS:
 
         try:
             from geopy import geocoders
+            from geopy.exc import GeopyError
         except ImportError:
             current.log.error("S3GIS unresolved dependency: geopy required for Geocoder support")
             return "S3GIS unresolved dependency: geopy required for Geocoder support"
@@ -477,13 +474,13 @@ class GIS:
         if geocoder == "nominatim":
             g = geocoders.Nominatim(user_agent = "Sahana Eden")
         elif geocoder == "geonames":
-            username = settings.get_gis_api_google()
+            username = settings.get_gis_geonames_username()
             if not username:
                 current.log.error("Geocoder: No Username defined for GeoNames")
                 return "No Username"
             g = geocoders.GeoNames(username = username)
         elif geocoder == "google":
-            api_key = settings.get_gis_geonames_username()
+            api_key = settings.get_gis_api_google()
             if not api_key:
                 current.log.error("Geocoder: No API Key defined for Google")
                 return "No API Key"
@@ -569,8 +566,9 @@ class GIS:
 
         try:
             results = geocode_(location, exactly_one=False)
-        except:
-            error = sys.exc_info()[1]
+        except GeopyError as error:
+            # Service unavailable, timed out, quota exceeded, bad credentials...
+            current.log.warning("S3GIS: Geocoder error for %s: %s" % (location, error))
             output = str(error)
         else:
             if results is None:
@@ -638,7 +636,7 @@ class GIS:
                                 # Enable C-based speedups available from 1.2.10+
                                 from shapely import speedups
                                 speedups.enable()
-                            except:
+                            except (ImportError, AttributeError):
                                 current.log.info("S3GIS",
                                                  "Upgrade Shapely for Performance enhancements")
                             test = point.Point(lon, lat)
@@ -943,7 +941,7 @@ class GIS:
                 # Enable C-based speedups available from 1.2.10+
                 from shapely import speedups
                 speedups.enable()
-            except:
+            except (ImportError, AttributeError):
                 current.log.info("S3GIS",
                                  "Upgrade Shapely for Performance enhancements")
 
@@ -1119,8 +1117,8 @@ class GIS:
         db = current.db
         try:
             table = db.gis_location
-        except:
-            # Being run from CLI for debugging
+        except AttributeError:
+            # Being run from CLI for debugging (table not yet defined in db)
             table = current.s3db.gis_location
         query = (table.deleted == False)
         if level:
@@ -1479,7 +1477,8 @@ class GIS:
                                                                            ).first()
                         try:
                             pes.append(org.pe_id)
-                        except:
+                        except AttributeError:
+                            # org is None: organisation record not found
                             current.log.warning("Unable to find Org %s" % user.organisation_id)
                         if current.deployment_settings.get_org_branches():
                             # Also look for Parent Orgs
@@ -1503,7 +1502,8 @@ class GIS:
                         pes = list(pes)
                         try:
                             pes.append(ogroup.pe_id)
-                        except:
+                        except AttributeError:
+                            # ogroup is None: organisation group record not found
                             current.log.warning("Unable to find Org Group %s" % user.org_group_id)
 
                     query = (ctable.uuid == "SITE_DEFAULT") | \
@@ -1882,19 +1882,15 @@ class GIS:
         db = current.db
         s3db = current.s3db
 
-        # @ToDo: Avoid try/except here!
-        # - separate parameters best as even isinstance is expensive
-        try:
-            # location is passed as integer (location_id)
+        if isinstance(location, (int, str)):
+            # location is passed as an ID (location_id), not a record
+            # (a DAL Reference is an int subclass, so it is handled here too)
             table = s3db.gis_location
             location = db(table.id == location).select(table.id,
                                                        table.path,
                                                        table.level,
                                                        limitby = (0, 1),
                                                        cache=s3db.cache).first()
-        except:
-            # location is passed as record
-            pass
 
         if location.level == "L0":
             if key_type == "id":
@@ -1905,10 +1901,11 @@ class GIS:
                         (ttable.location_id == location.id)
                 tag = db(query).select(ttable.value,
                                        limitby = (0, 1)).first()
-                try:
-                    return tag.value
-                except:
+                if not tag:
+                    current.log.warning("S3GIS: country has no ISO2 code",
+                                        value = location.id)
                     return None
+                return tag.value
         else:
             parents = self.get_parents(location.id,
                                        feature=location)
@@ -1923,10 +1920,11 @@ class GIS:
                                     (ttable.location_id == row.id)
                             tag = db(query).select(ttable.value,
                                                    limitby = (0, 1)).first()
-                            try:
-                                return tag.value
-                            except:
+                            if not tag:
+                                current.log.warning("S3GIS: country has no ISO2 code",
+                                                    value = row.id)
                                 return None
+                            return tag.value
         return None
 
     # -------------------------------------------------------------------------
@@ -1964,9 +1962,8 @@ class GIS:
             # Enable C-based speedups available from 1.2.10+
             from shapely import speedups
             speedups.enable()
-        except:
-            current.log.info("S3GIS",
-                             "Upgrade Shapely for Performance enhancements")
+        except (ImportError, AttributeError, RuntimeError) as error:
+            current.log.info("Shapely speedups unavailable: %s" % error)
 
         db = current.db
         s3db = current.s3db
@@ -1974,6 +1971,16 @@ class GIS:
 
         try:
             location_id = int(location)
+        except (TypeError, ValueError):
+            # A non-numeric location is expected to be polygon WKT
+            wkt = location
+            if isinstance(wkt, str) and \
+               (wkt.startswith("POLYGON") or wkt.startswith("MULTIPOLYGON")):
+                lon_min = None
+            else:
+                current.log.error("This isn't a Polygon!")
+                return None
+        else:
             # Check that the location is a polygon
             location = db(locations.id == location_id).select(locations.wkt,
                                                               locations.lon_min,
@@ -1995,13 +2002,8 @@ class GIS:
                 else:
                     current.log.error("Location searched within isn't a Polygon!")
                     return None
-        except: # @ToDo: need specific exception
-            wkt = location
-            if (wkt.startswith("POLYGON") or wkt.startswith("MULTIPOLYGON")):
-                # ok
-                lon_min = None
             else:
-                current.log.error("This isn't a Polygon!")
+                current.log.error("Polygon location not found: %s" % location_id)
                 return None
 
         try:
@@ -3121,12 +3123,10 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             config = the_set.select(ctable.temp,
                                     limitby = (0, 1)
                                     ).first()
-            try:
-                if config.temp:
-                    the_set.delete()
-            except:
-                # Record not found?
-                pass
+            if config is None:
+                current.log.warning("S3GIS: Temporary config %s not found, nothing to delete" % config_id)
+            elif config.temp:
+                the_set.delete()
 
         # Pass the result back to the User
         return filename
@@ -3304,15 +3304,15 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             http://wiki.openstreetmap.org/wiki/Osmosis/Polygon_Filter_File_Format
         """
 
+        from shapely.errors import ReadingError
         from shapely.wkt import loads as wkt_loads
 
         try:
             # Enable C-based speedups available from 1.2.10+
             from shapely import speedups
             speedups.enable()
-        except:
-            current.log.info("S3GIS",
-                             "Upgrade Shapely for Performance enhancements")
+        except (ImportError, AttributeError, RuntimeError) as error:
+            current.log.info("Shapely speedups unavailable: %s" % error)
 
         name = feature.name
 
@@ -3327,9 +3327,9 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
 
         try:
             shape = wkt_loads(wkt)
-        except:
+        except (ReadingError, ValueError, TypeError) as exception:
             error = "Invalid WKT: %s" % name
-            current.log.error(error)
+            current.log.error("%s: %s" % (error, exception))
             return error
 
         geom_type = shape.geom_type
@@ -3421,7 +3421,7 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
                     # Enable C-based speedups available from 1.2.10+
                     from shapely import speedups
                     speedups.enable()
-                except:
+                except (ImportError, AttributeError):
                     current.log.info("S3GIS",
                                      "Upgrade Shapely for Performance enhancements")
 
@@ -3763,7 +3763,7 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         if source == "gadmv1":
             try:
                 from osgeo import ogr
-            except:
+            except ImportError:
                 current.log.error("Unable to import ogr. Please install python-gdal bindings: GDAL-1.8.1+")
                 return
 
@@ -3779,7 +3779,7 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         elif source == "gadmv1":
             try:
                 from osgeo import ogr
-            except:
+            except ImportError:
                 current.log.error("Unable to import ogr. Please install python-gdal bindings: GDAL-1.8.1+")
                 return
 
@@ -4508,7 +4508,7 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             # Enable C-based speedups available from 1.2.10+
             from shapely import speedups
             speedups.enable()
-        except:
+        except (ImportError, AttributeError):
             current.log.info("S3GIS",
                              "Upgrade Shapely for Performance enhancements")
 
@@ -4583,16 +4583,12 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             # 5 levels of hierarchy or 4?
             # @ToDo make more extensible still
             #gis_location_hierarchy = self.get_location_hierarchy()
-            try:
-                #label = gis_location_hierarchy["L5"]
-                level = "L5"
-                parent_level = "L4"
-            except:
-                # ADM4 data in Geonames isn't always good (e.g. PK bad)
-                level = "L4"
-                parent_level = "L3"
-            finally:
-                fc = "PPL"
+            # @ToDo: once the hierarchy lookup above is restored, fall back to
+            #        level = "L4", parent_level = "L3" if there is no L5 label
+            #        (ADM4 data in Geonames isn't always good (e.g. PK bad))
+            level = "L5"
+            parent_level = "L4"
+            fc = "PPL"
 
         deleted = (table.deleted == False)
         query = deleted & (table.level == parent_level)
@@ -4734,7 +4730,9 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             try:
                 from shapely.wkt import loads as wkt_loads
                 SHAPELY = True
-            except:
+            except ImportError:
+                current.log.warning("S3GIS: Shapely not installed, parse_location() "
+                                    "cannot work out the centre point or bounds")
                 SHAPELY = False
 
             if SHAPELY:
@@ -4788,7 +4786,8 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         db = current.db
         try:
             table = db.gis_location
-        except:
+        except AttributeError:
+            # Table not yet defined in db (e.g. run from CLI)
             table = current.s3db.gis_location
         update_location_tree = GIS.update_location_tree
         wkt_centroid = GIS.wkt_centroid
@@ -5955,13 +5954,16 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         else:
             wkt = form_vars.get("wkt", None)
             if wkt:
+                from shapely.errors import ShapelyError
+
                 if wkt[0] == "{":
                     # This is a GeoJSON geometry
                     from shapely.geometry import shape as shape_loads
                     try:
-                        js = json.load(wkt)
+                        js = json.loads(wkt)
                         shape = shape_loads(js)
-                    except:
+                    except (ShapelyError, ValueError, TypeError, KeyError, AttributeError) as error:
+                        current.log.error("Invalid GeoJSON geometry: %s" % error)
                         form.errors["wkt"] = current.messages.invalid_wkt
                         return
                     else:
@@ -5969,15 +5971,18 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
                 else:
                     # Assume WKT
                     warning = None
+                    from shapely.errors import ReadingError
                     from shapely.wkt import loads as wkt_loads
                     try:
                         shape = wkt_loads(wkt)
-                    except:
+                    except (ReadingError, ValueError, TypeError) as error:
+                        current.log.warning("Invalid WKT, trying LINESTRING fallback: %s" % error)
                         # Perhaps this is really a LINESTRING (e.g. OSM import of an unclosed Way, some CAP areas)
                         linestring = "LINESTRING%s" % wkt[8:-1]
                         try:
                             shape = wkt_loads(linestring)
-                        except:
+                        except (ReadingError, ValueError, TypeError) as error:
+                            current.log.error("Invalid LINESTRING fallback: %s" % error)
                             form.errors["wkt"] = current.messages.invalid_wkt
                             return
                         else:
@@ -6028,7 +6033,8 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
                         form_vars.lat_min = bounds[1]
                         form_vars.lon_max = bounds[2]
                         form_vars.lat_max = bounds[3]
-                except:
+                except (ShapelyError, ValueError, AttributeError, RuntimeError) as error:
+                    current.log.error("Unable to calculate geometry centroid or bounds: %s" % error)
                     form.errors.gis_feature_type = current.messages.centroid_error
 
             else:
@@ -6107,9 +6113,8 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             # Enable C-based speedups available from 1.2.10+
             from shapely import speedups
             speedups.enable()
-        except:
-            current.log.info("S3GIS",
-                             "Upgrade Shapely for Performance enhancements")
+        except (ImportError, AttributeError, RuntimeError) as error:
+            current.log.info("Shapely speedups unavailable: %s" % error)
 
         table = current.s3db.gis_location
         in_bbox = current.gis.query_features_by_bbox(*shape.bounds)
@@ -6165,7 +6170,9 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         try:
             from shapely.wkt import loads as wkt_loads
             SHAPELY = True
-        except:
+        except ImportError:
+            current.log.warning("S3GIS: Shapely not installed, set_all_bounds() "
+                                "sets bounds from lat/lon only, not from shapes")
             SHAPELY = False
 
         db = current.db
@@ -6182,9 +6189,11 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
             # Refine to those locations with a WKT field
             wkt_no_bounds = no_bounds & (table.wkt != None) & (table.wkt != "")
             for location in db(wkt_no_bounds).select(table.wkt):
-                try :
+                try:
                     shape = wkt_loads(location.wkt)
-                except:
+                except Exception:
+                    # Invalid WKT; the exception class differs between Shapely
+                    # versions (ReadingError / WKTReadingError / GEOSException)
                     current.log.error("Error reading WKT", location.wkt)
                     continue
                 bounds = shape.bounds
@@ -6225,22 +6234,21 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
         """
 
         from shapely.geometry import Point, LineString, Polygon, MultiPolygon
+        from shapely.errors import ReadingError
         from shapely.wkt import loads as wkt_loads
 
         try:
             # Enable C-based speedups available from 1.2.10+
             from shapely import speedups
             speedups.enable()
-        except:
-            current.log.info("S3GIS",
-                             "Upgrade Shapely for Performance enhancements")
+        except (ImportError, AttributeError, RuntimeError) as error:
+            current.log.info("Shapely speedups unavailable: %s" % error)
 
         try:
             shape = wkt_loads(wkt)
-        except:
-            wkt = wkt[10] if wkt else wkt
-            current.log.error("Invalid Shape: %s" % wkt)
-            return None
+        except (ReadingError, ValueError, TypeError) as error:
+            current.log.error("Invalid Shape: %s" % error)
+            return None 
 
         settings = current.deployment_settings
 
@@ -6294,7 +6302,7 @@ page.render('%(filename)s', {format: 'jpeg', quality: '100'});''' % \
 
         # Output
         if output == "wkt":
-            output = shape.to_wkt()
+            output = shape.wkt
         elif output == "geojson":
             from ...geojson import dumps
             # Compact Encoding
